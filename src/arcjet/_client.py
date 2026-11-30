@@ -346,11 +346,14 @@ def _should_defer_signed_bot_rules(
 def _run_local_rules(
     ctx: RequestContext,
     rules: tuple[RuleSpec, ...],
+    failures: list[decide_pb2.RuleResult] | None = None,
 ) -> Decision | None:
     """Run local WASM evaluation for rules that support it.
 
     Returns a DENY Decision if any rule denies in LIVE mode (short-circuit),
     or None if all locally-evaluated rules allow (proceed to remote API).
+    Local ERROR results are appended to ``failures``, for
+    :func:`_with_local_failures` to report on the remote decision.
 
     Rules are evaluated in JS priority order, not declaration order, so a
     Sensitive Info LIVE DENY is reported before a later Bot/Email DENY.
@@ -372,6 +375,8 @@ def _run_local_rules(
             continue
 
         local_results.append(result)
+        if result.conclusion == decide_pb2.CONCLUSION_ERROR and failures is not None:
+            failures.append(result)
 
         # Short-circuit: if a local rule denies in RUN mode, return immediately
         if result.conclusion == decide_pb2.CONCLUSION_DENY:
@@ -394,6 +399,32 @@ def _run_local_rules(
                 )
 
     return None
+
+
+def _with_local_failures(
+    decision: decide_pb2.Decision, failures: Sequence[decide_pb2.RuleResult]
+) -> decide_pb2.Decision:
+    """Report local rules that failed to run on the remote decision.
+
+    A local sensitive-info value is never sent to the remote Decide API, so the
+    server cannot cover for a failed local scan. A live failure turns an ALLOW
+    into an ERROR, which ``is_allowed()`` still treats as allowed, so the caller
+    sees ``is_error()`` rather than a clean allow. A dry-run failure is only
+    listed in the results.
+    """
+    if not failures:
+        return decision
+    out = decide_pb2.Decision()
+    out.CopyFrom(decision)
+    out.rule_results.extend(failures)
+    for failure in failures:
+        if (
+            failure.state == decide_pb2.RULE_STATE_RUN
+            and out.conclusion == decide_pb2.CONCLUSION_ALLOW
+        ):
+            out.conclusion = decide_pb2.CONCLUSION_ERROR
+            out.reason.CopyFrom(failure.reason)
+    return out
 
 
 def _redact_report_details(
@@ -887,7 +918,8 @@ class Arcjet:
             if defer_signed_bot_rules
             else self._rules
         )
-        local_decision = _run_local_rules(ctx, local_rules)
+        local_failures: list[decide_pb2.RuleResult] = []
+        local_decision = _run_local_rules(ctx, local_rules, local_failures)
         if local_decision is not None:
             # Fire-and-forget report so local denies appear in the dashboard
             try:
@@ -1066,7 +1098,7 @@ class Arcjet:
                 "Arcjet API returned an invalid response (missing decision)."
             )
 
-        decision = Decision(resp.decision)
+        decision = Decision(_with_local_failures(resp.decision, local_failures))
         _try_cache_decision(self._cache, cache_key, decision)
         if logger.isEnabledFor(logging.DEBUG):
             # Timings
@@ -1464,7 +1496,8 @@ class ArcjetSync:
             if defer_signed_bot_rules
             else self._rules
         )
-        local_decision = _run_local_rules(ctx, local_rules)
+        local_failures: list[decide_pb2.RuleResult] = []
+        local_decision = _run_local_rules(ctx, local_rules, local_failures)
         if local_decision is not None:
             # Fire-and-forget report so local denies appear in the dashboard
             try:
@@ -1640,7 +1673,7 @@ class ArcjetSync:
                 "Arcjet API returned an invalid response (missing decision)."
             )
 
-        decision = Decision(resp.decision)
+        decision = Decision(_with_local_failures(resp.decision, local_failures))
         _try_cache_decision(self._cache, cache_key, decision)
         if logger.isEnabledFor(logging.DEBUG):
             total_ms = (time.perf_counter() - t0) * 1000.0

@@ -44,6 +44,15 @@ from arcjet.proto.decide.v1alpha1 import decide_pb2
 # ---------------------------------------------------------------------------
 
 
+def _is_failure(result: decide_pb2.RuleResult | None) -> bool:
+    """A failed scan is an ERROR result whose reason never quotes the value."""
+    return (
+        result is not None
+        and result.conclusion == decide_pb2.CONCLUSION_ERROR
+        and result.reason.error.message == "local sensitive info detection failed"
+    )
+
+
 class TestDetectSensitiveInfoFactory:
     """Ported from JS: sensitiveInfo() option validation tests."""
 
@@ -275,7 +284,7 @@ class TestBackendOption:
         assert result.conclusion == decide_pb2.CONCLUSION_DENY
         assert result.reason.sensitive_info.denied[0].identified_type == "GIVEN_NAME"
 
-    def test_evaluate_backend_exception_returns_none(self):
+    def test_evaluate_backend_exception_reports_an_error(self):
         class Boom:
             def detect(self, *a, **k):
                 raise RuntimeError("backend failed")
@@ -285,7 +294,7 @@ class TestBackendOption:
             mode=Mode.LIVE, deny=["GIVEN_NAME"], backend=Boom()
         )
         result = evaluate_sensitive_info_locally(ctx, rule)
-        assert result is None
+        assert _is_failure(result)
 
     def test_evaluate_incomplete_scan_denies_what_it_found(self):
         class Incomplete:
@@ -318,7 +327,7 @@ class TestBackendOption:
         assert result.reason.WhichOneof("reason") == "error"
         assert "SensitiveInfoIncompleteScanError" in result.reason.error.message
 
-    def test_evaluate_incomplete_scan_with_nothing_known_returns_none(self):
+    def test_evaluate_incomplete_scan_with_nothing_known_reports_an_error(self):
         class Incomplete:
             def detect(self, *a, **k):
                 raise SensitiveInfoIncompleteScanError(
@@ -336,12 +345,12 @@ class TestBackendOption:
         rule = detect_sensitive_info(
             mode=Mode.LIVE, deny=["GIVEN_NAME"], backend=Incomplete()
         )
-        assert evaluate_sensitive_info_locally(ctx, rule) is None
+        assert _is_failure(evaluate_sensitive_info_locally(ctx, rule))
 
-    def test_evaluate_malformed_backend_output_returns_none(self):
+    def test_evaluate_malformed_backend_output_reports_an_error(self):
         # A backend returning something that is not a SensitiveInfoResult must
-        # fail closed (fall back to the remote Decide API) rather than crash
-        # local evaluation when the result shape is read.
+        # be reported as an ERROR result rather than crash local evaluation
+        # when the result shape is read.
         class Malformed:
             def detect(self, *a, **k):
                 return object()
@@ -353,7 +362,7 @@ class TestBackendOption:
             backend=Malformed(),  # pyright: ignore[reportArgumentType]
         )
         result = evaluate_sensitive_info_locally(ctx, rule)
-        assert result is None
+        assert _is_failure(result)
 
     def test_evaluate_drops_unrecognized_backend_types(self):
         # A buggy/malicious backend returning a type that is neither a recognized
@@ -483,14 +492,14 @@ class TestEvaluateSensitiveInfoLocally:
     """Ported from JS: sensitive info rule protect() tests, adapted to the
     Python SDK's architecture where the WASM component is mocked."""
 
-    def test_returns_none_when_component_unavailable(self):
+    def test_reports_an_error_when_component_unavailable(self):
         ctx = RequestContext(sensitive_info_value="test@example.com")
         rule = detect_sensitive_info(
             mode=Mode.LIVE, deny=[SensitiveInfoEntityType.EMAIL]
         )
         with patch("arcjet._local._get_component", return_value=None):
             result = evaluate_sensitive_info_locally(ctx, rule)
-        assert result is None
+        assert _is_failure(result)
 
     def test_returns_none_when_no_content(self):
         """JS: 'it returns an error decision when body is not available'.
@@ -790,7 +799,7 @@ class TestEvaluateSensitiveInfoLocally:
         assert si.denied[0].start == 8
         assert si.denied[0].end == 11
 
-    def test_returns_none_on_exception(self):
+    def test_reports_an_error_on_exception(self):
         mock_component = MagicMock()
         mock_component.detect_sensitive_info.side_effect = RuntimeError("wasm error")
 
@@ -802,7 +811,7 @@ class TestEvaluateSensitiveInfoLocally:
         with patch("arcjet._local._get_component", return_value=mock_component):
             result = evaluate_sensitive_info_locally(ctx, rule)
 
-        assert result is None
+        assert _is_failure(result)
 
     def test_passes_allow_config_to_component(self):
         """Verify SensitiveInfoEntitiesAllow is passed when rule uses allow."""
@@ -1237,3 +1246,53 @@ class TestWasmBackendOffsets:
         assert not result.denied
         entity = result.allowed[0]
         assert value[entity.start : entity.end] == email
+
+
+class TestLocalScanFailureOnDecision:
+    """A failed local scan is never a clean allow from protect().
+
+    The value is not sent to the remote Decide API, so the server cannot cover
+    for a scan that failed.
+    """
+
+    class _Boom:
+        def detect(self, *a, **k):
+            raise RuntimeError("Alex")
+
+    def _failures(self, mode: Mode) -> list[decide_pb2.RuleResult]:
+        failures: list[decide_pb2.RuleResult] = []
+        ctx = RequestContext(sensitive_info_value="Alex")
+        rule = detect_sensitive_info(
+            mode=mode, deny=["GIVEN_NAME"], backend=self._Boom()
+        )
+        assert _run_local_rules(ctx, (rule,), failures) is None
+        return failures
+
+    def test_live_failure_turns_allow_into_error(self):
+        from arcjet._client import _with_local_failures
+
+        failures = self._failures(Mode.LIVE)
+        assert len(failures) == 1
+        allow = decide_pb2.Decision(id="d1", conclusion=decide_pb2.CONCLUSION_ALLOW)
+        out = _with_local_failures(allow, failures)
+        assert out.conclusion == decide_pb2.CONCLUSION_ERROR
+        assert out.reason.error.message == "local sensitive info detection failed"
+        assert "Alex" not in str(out)
+        assert list(out.rule_results) == failures
+        # The remote decision is not mutated.
+        assert allow.conclusion == decide_pb2.CONCLUSION_ALLOW
+
+    def test_live_failure_keeps_a_deny(self):
+        from arcjet._client import _with_local_failures
+
+        deny = decide_pb2.Decision(id="d1", conclusion=decide_pb2.CONCLUSION_DENY)
+        out = _with_local_failures(deny, self._failures(Mode.LIVE))
+        assert out.conclusion == decide_pb2.CONCLUSION_DENY
+
+    def test_dry_run_failure_is_only_listed(self):
+        from arcjet._client import _with_local_failures
+
+        allow = decide_pb2.Decision(id="d1", conclusion=decide_pb2.CONCLUSION_ALLOW)
+        out = _with_local_failures(allow, self._failures(Mode.DRY_RUN))
+        assert out.conclusion == decide_pb2.CONCLUSION_ALLOW
+        assert len(out.rule_results) == 1

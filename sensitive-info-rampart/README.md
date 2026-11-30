@@ -79,7 +79,8 @@ it is dropped; a span that only partly overlaps a card is kept alongside it.
 configured. The model's card labels are not used. If card detection fails, the
 backend raises `arcjet.SensitiveInfoIncompleteScanError`, carrying what the
 rest of the scan denied. The rule still denies those, with the error as the
-reason; with nothing denied, the error is reported as before.
+reason. With nothing denied, `protect()` returns an `ERROR` decision rather
+than a clean allow.
 
 ### Phone recognizer migration
 

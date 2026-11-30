@@ -62,5 +62,11 @@ card detection. `credit_card_recognizer` is deprecated and no longer in
 ignored. If card detection fails, the backend raises
 `arcjet.SensitiveInfoIncompleteScanError`, carrying what the rest of the scan
 denied. A custom backend can raise it too. The rule still denies those
-entities, with the error as the reason; with nothing denied, the error is
-reported as before.
+entities, with the error as the reason.
+
+A `detect_sensitive_info` rule that cannot scan its value (the WASM component
+is unavailable, or the backend raises) is no longer skipped. The value is never
+sent to Arcjet, so the server cannot detect what the local scan missed. In
+`LIVE` mode, `protect()` turns an `ALLOW` from Arcjet into an `ERROR` decision
+and lists the failed rule in its results. In `DRY_RUN` mode, the failed rule is
+only listed.
