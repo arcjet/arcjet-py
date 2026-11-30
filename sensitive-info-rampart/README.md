@@ -77,7 +77,11 @@ it.
 
 `CREDIT_CARD_NUMBER` is detected by Arcjet's own card detection from the core
 `arcjet` package, the same as the default backend, whatever recognizers are
-configured. The model's card labels are not used.
+configured. The model's card labels are not used. If card detection fails, the
+deprecated `credit_card_recognizer` finds card numbers instead, even with
+`recognizers=()`. It misses some layouts card detection finds: a card it finds
+is denied, and when it denies nothing and card numbers would be denied, the
+backend raises the card detection error rather than return a clean result.
 
 ### Phone recognizer migration
 

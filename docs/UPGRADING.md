@@ -56,7 +56,12 @@ Card numbers are detected with the same definition the Arcjet server uses. Some
 issuer ranges and lengths are now detected and some are not; see the release
 notes for the list.
 
-With `arcjet-sensitive-info-rampart`, card numbers always come from the core
-package's card detection. `credit_card_recognizer` is deprecated and no longer
-in `default_recognizers`, and card labels from a recognizer or the model are
-ignored.
+With `arcjet-sensitive-info-rampart`, card numbers come from the core package's
+card detection. `credit_card_recognizer` is deprecated and no longer in
+`default_recognizers`, and card labels from a recognizer or the model are
+ignored. If card detection fails, card numbers are found with
+`credit_card_recognizer` instead, even with `recognizers=()`. It uses a pattern
+and the Luhn check, not the core issuer table, and misses some layouts: a card
+it finds is denied, and when it denies nothing and card numbers would be
+denied, the backend raises the card detection error rather than return a clean
+result.

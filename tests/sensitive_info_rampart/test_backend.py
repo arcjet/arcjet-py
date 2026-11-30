@@ -198,8 +198,15 @@ class TestRampartBackend:
         card = " ".join(["4111", "1111", "1111", "1111"])
         result = backend.detect(_CTX, f"card {card} ok", _deny("CREDIT_CARD_NUMBER"))
         assert [(d.start, d.end) for d in result.denied] == [(5, 5 + len(card))]
-        clean = backend.detect(_CTX, "nothing here", _deny("CREDIT_CARD_NUMBER"))
-        assert clean.denied == []
+        # Finding nothing without the card scan is not a clean result when
+        # cards would be denied, whether or not the text holds a card the
+        # recognizer misses (a number right before it, here).
+        with pytest.raises(RuntimeError, match="no wasm"):
+            backend.detect(_CTX, "nothing here", _deny("CREDIT_CARD_NUMBER"))
+        with pytest.raises(RuntimeError, match="no wasm"):
+            backend.detect(_CTX, f"card 12 {card} ok", _deny("CREDIT_CARD_NUMBER"))
+        # When cards are not denied, the result stands.
+        assert backend.detect(_CTX, "nothing here", _deny("EMAIL")).denied == []
 
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.
