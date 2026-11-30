@@ -6,6 +6,7 @@ Ported from arcjet-js/sensitive-info-rampart/test/recognizers.test.ts.
 from __future__ import annotations
 
 from arcjet_sensitive_info_rampart._recognizers import (
+    bank_account_recognizer,
     credit_card_recognizer,
     default_recognizers,
     email_recognizer,
@@ -13,8 +14,11 @@ from arcjet_sensitive_info_rampart._recognizers import (
     is_phone_number,
     luhn,
     phone_recognizer,
+    routing_number_recognizer,
     run_recognizers,
+    secondary_address_recognizer,
     ssn_recognizer,
+    state_recognizer,
     url_recognizer,
 )
 
@@ -204,4 +208,32 @@ class TestRunRecognizers:
         assert default_recognizers[0] is ssn_recognizer
         assert credit_card_recognizer not in default_recognizers
         assert phone_recognizer not in default_recognizers
-        assert run_recognizers("bank account 0123456789", default_recognizers) == []
+        assert bank_account_recognizer in default_recognizers
+
+
+def test_labelled_structured_candidates_keep_complete_spans():
+    cases = [
+        (bank_account_recognizer, "Bank account: 111222333444", "111222333444"),
+        (bank_account_recognizer, "Account number: 222333444555", "222333444555"),
+        (routing_number_recognizer, "Routing number: 120000003", "120000003"),
+        (routing_number_recognizer, "ABA routing number: 310000004", "310000004"),
+        (secondary_address_recognizer, "Billing address: Unit 51C", "Unit 51C"),
+        (
+            secondary_address_recognizer,
+            "Delivery address: Apartment 27",
+            "Apartment 27",
+        ),
+        (state_recognizer, "Billing state: Oregon in a form", "Oregon"),
+        (state_recognizer, "Home state: New Jersey in a form", "New Jersey"),
+    ]
+    for recognizer, value, expected in cases:
+        assert [_text(value, span) for span in recognizer(value)] == [expected]
+
+
+def test_labelled_structured_candidates_reject_invalid_values():
+    assert routing_number_recognizer("Routing number: 000000000") == []
+    assert routing_number_recognizer("Routing number: 120000004") == []
+    assert secondary_address_recognizer("Mailing address: no unit") == []
+    assert secondary_address_recognizer("Suite unknown") == []
+    assert state_recognizer("Mailing state: unknown") == []
+    assert bank_account_recognizer("Bank account: none") == []
