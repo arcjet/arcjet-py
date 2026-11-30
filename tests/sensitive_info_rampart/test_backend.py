@@ -208,6 +208,47 @@ class TestRampartBackend:
         # When cards are not denied, the result stands.
         assert backend.detect(_CTX, "nothing here", _deny("EMAIL")).denied == []
 
+    def test_failed_card_scan_fallback_card_does_not_hide_a_denial(self, monkeypatch):
+        import arcjet_sensitive_info_rampart as rampart_module
+
+        # An 18-digit Luhn-valid number the recognizer reads as a card but
+        # card detection does not: the model's bank account is still denied.
+        value = "acct 400000000000000002"
+        backend = rampart(
+            RampartOptions(
+                recognizers=(),
+                run_model=_model_returning((5, len(value), "BANK_ACCOUNT")),
+            )
+        )
+        healthy = backend.detect(_CTX, value, _deny("BANK_ACCOUNT"))
+        assert _typenames(healthy.denied) == ["BANK_ACCOUNT"]
+
+        def fail(context, value):
+            raise RuntimeError("no wasm")
+
+        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
+        failed = backend.detect(_CTX, value, _deny("BANK_ACCOUNT"))
+        assert "BANK_ACCOUNT" in _typenames(failed.denied)
+
+    def test_failed_card_scan_ignores_a_denial_the_sdk_drops(self, monkeypatch):
+        import arcjet_sensitive_info_rampart as rampart_module
+
+        def fail(context, value):
+            raise RuntimeError("no wasm")
+
+        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
+
+        def account_id(value):
+            return [DetectedSpan(start=0, end=3, type="ACCOUNT_ID")]
+
+        backend = rampart(
+            RampartOptions(recognizers=(account_id,), run_model=_model_returning())
+        )
+        # Allow mode with cards not allowed: an unlisted custom type is
+        # dropped downstream, so it does not stand in for a card scan.
+        with pytest.raises(RuntimeError, match="no wasm"):
+            backend.detect(_CTX, "abc nothing", _allow("EMAIL"))
+
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.
         value = "alice@example.com"

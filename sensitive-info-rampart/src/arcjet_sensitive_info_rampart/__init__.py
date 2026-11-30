@@ -37,7 +37,7 @@ from arcjet._analyze import (
     SensitiveInfoEntityCreditCardNumber,
     SensitiveInfoResult,
 )
-from arcjet._local import WasmSensitiveInfoBackend
+from arcjet._local import _RECOGNIZED_SENSITIVE_INFO_TYPES, WasmSensitiveInfoBackend
 from arcjet._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
@@ -317,7 +317,13 @@ class _RampartBackend:
         # from the merge, where a longer overlapping span would otherwise
         # replace them, and a span that lies within a card names the same
         # digits, so it is dropped.
-        within_card = _CardIndex(card_spans).contains
+        # A fallback card is added but suppresses nothing: the recognizer is
+        # weaker than card detection, so it must not erase another finding.
+        within_card = (
+            _CardIndex(card_spans).contains
+            if card_error is None
+            else (lambda _span: False)
+        )
 
         # Recognizers take precedence over the model on overlapping text.
         merged = sorted(
@@ -366,7 +372,15 @@ class _RampartBackend:
             if deny_listed
             else "CREDIT_CARD_NUMBER" not in listed
         )
-        if card_error is not None and not denied and cards_denied:
+        # Only a denial the SDK keeps counts: one of a recognized built-in or
+        # listed type. Another is dropped downstream.
+        enforced = any(
+            from_analyze_entity(entity.identified_type)
+            in _RECOGNIZED_SENSITIVE_INFO_TYPES
+            or from_analyze_entity(entity.identified_type) in listed
+            for entity in denied
+        )
+        if card_error is not None and not enforced and cards_denied:
             raise card_error
 
         return SensitiveInfoResult(allowed=allowed, denied=denied)
