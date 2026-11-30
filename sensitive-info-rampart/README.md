@@ -71,19 +71,13 @@ Deterministic recognizers additionally detect the structured, validatable types
 `EMAIL`, `URL`, `IP_ADDRESS`, and `SSN`, mirroring Rampart's deterministic
 redaction layer. Phone numbers are left to the model because their digit shape
 overlaps with financial and government identifiers. On overlapping text the
-recognizer result wins over the model. A card from card detection is always
-kept and a span inside it is dropped; a span that only partly overlaps a card is
-kept alongside it.
+recognizer result wins over the model. A card is always kept and a span inside
+it is dropped; a span that only partly overlaps a card is kept alongside it.
 
 `CREDIT_CARD_NUMBER` is detected by Arcjet's own card detection from the core
 `arcjet` package, the same as the default backend, whatever recognizers are
 configured. The model's card labels are not used. If card detection fails, the
-deprecated `credit_card_recognizer` finds card numbers instead, even with
-`recognizers=()`. It misses some layouts card detection finds and reads some other numbers as
-cards, so its cards are added like any other finding, classified by the rule,
-and hide no other finding. When no denial of a built-in or listed type remains
-and card numbers would be denied, the backend raises the card detection error
-rather than return a clean result.
+backend raises the error rather than return a partial or clean result.
 
 ### Phone recognizer migration
 

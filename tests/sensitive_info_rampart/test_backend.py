@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import logging
 
-import arcjet_sensitive_info_rampart as rampart_module
 import pytest
 from arcjet_sensitive_info_rampart import RampartOptions, merge_spans, rampart
 from arcjet_sensitive_info_rampart._entities import (
@@ -173,74 +172,23 @@ class TestRampartBackend:
         )
         assert result.denied == []
 
-    def test_failed_card_scan_still_denies_other_findings(self, monkeypatch):
+    def test_failed_card_scan_raises_whatever_else_is_found(self, monkeypatch):
         def fail(context, value):
             raise RuntimeError("no wasm")
 
-        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
+        monkeypatch.setattr("arcjet_sensitive_info_rampart._detect_card_numbers", fail)
         backend = rampart(
             RampartOptions(
                 recognizers=(), run_model=_model_returning((6, 12, "SURNAME"))
             )
         )
-        result = backend.detect(_CTX, "Hello Rivera", _deny("SURNAME"))
-        assert _typenames(result.denied) == ["SURNAME"]
-
-    def test_failed_card_scan_finds_cards_with_the_recognizer(self, monkeypatch):
-        def fail(context, value):
-            raise RuntimeError("no wasm")
-
-        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
-        backend = rampart(RampartOptions(recognizers=(), run_model=_model_returning()))
-        card = " ".join(["4111", "1111", "1111", "1111"])
-        result = backend.detect(_CTX, f"card {card} ok", _deny("CREDIT_CARD_NUMBER"))
-        assert [(d.start, d.end) for d in result.denied] == [(5, 5 + len(card))]
-        # Finding nothing without the card scan is not a clean result when
-        # cards would be denied, whether or not the text holds a card the
-        # recognizer misses (a number right before it, here).
-        with pytest.raises(RuntimeError, match="no wasm"):
-            backend.detect(_CTX, "nothing here", _deny("CREDIT_CARD_NUMBER"))
-        with pytest.raises(RuntimeError, match="no wasm"):
-            backend.detect(_CTX, f"card 12 {card} ok", _deny("CREDIT_CARD_NUMBER"))
-        # When cards are not denied, the result stands.
-        assert backend.detect(_CTX, "nothing here", _deny("EMAIL")).denied == []
-
-    def test_failed_card_scan_fallback_card_does_not_hide_a_denial(self, monkeypatch):
-        # An 18-digit Luhn-valid number the recognizer reads as a card but
-        # card detection does not: the model's bank account is still denied.
-        value = "acct 400000000000000002"
-        backend = rampart(
-            RampartOptions(
-                recognizers=(),
-                run_model=_model_returning((5, len(value), "BANK_ACCOUNT")),
-            )
-        )
-        healthy = backend.detect(_CTX, value, _deny("BANK_ACCOUNT"))
-        assert _typenames(healthy.denied) == ["BANK_ACCOUNT"]
-
-        def fail(context, value):
-            raise RuntimeError("no wasm")
-
-        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
-        failed = backend.detect(_CTX, value, _deny("BANK_ACCOUNT"))
-        assert "BANK_ACCOUNT" in _typenames(failed.denied)
-
-    def test_failed_card_scan_ignores_a_denial_the_sdk_drops(self, monkeypatch):
-        def fail(context, value):
-            raise RuntimeError("no wasm")
-
-        monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
-
-        def account_id(value):
-            return [DetectedSpan(start=0, end=3, type="ACCOUNT_ID")]
-
-        backend = rampart(
-            RampartOptions(recognizers=(account_id,), run_model=_model_returning())
-        )
-        # Allow mode with cards not allowed: an unlisted custom type is
-        # dropped downstream, so it does not stand in for a card scan.
-        with pytest.raises(RuntimeError, match="no wasm"):
-            backend.detect(_CTX, "abc nothing", _allow("EMAIL"))
+        for entities in (
+            _deny("CREDIT_CARD_NUMBER"),
+            _deny("SURNAME"),
+            _deny("EMAIL"),
+        ):
+            with pytest.raises(RuntimeError, match="no wasm"):
+                backend.detect(_CTX, "Hello Rivera", entities)
 
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.

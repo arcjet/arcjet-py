@@ -37,7 +37,7 @@ from arcjet._analyze import (
     SensitiveInfoEntityCreditCardNumber,
     SensitiveInfoResult,
 )
-from arcjet._local import _RECOGNIZED_SENSITIVE_INFO_TYPES, WasmSensitiveInfoBackend
+from arcjet._local import WasmSensitiveInfoBackend
 from arcjet._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
@@ -60,7 +60,6 @@ from ._model import (
 from ._recognizers import (
     DetectedSpan,
     Recognizer,
-    credit_card_recognizer,
     default_recognizers,
     run_recognizers,
 )
@@ -130,9 +129,8 @@ class RampartOptions:
 
     Card numbers are detected by Arcjet's own card detection in the core
     ``arcjet`` package, whatever recognizers are configured, so a recognizer's
-    card labels are ignored. If card detection fails, the deprecated
-    :func:`credit_card_recognizer` finds card numbers instead, even with
-    ``()``; see :func:`rampart`."""
+    card labels are ignored. If card detection fails, the backend raises
+    the error."""
 
     run_model: Optional[ModelRunner] = None
     """Override the model runner. Intended for testing — supply a function that
@@ -297,19 +295,9 @@ class _RampartBackend:
 
         model_spans = self._run_model(value)
         recognizer_spans = run_recognizers(value, self._recognizers)
-        card_error: Optional[Exception] = None
-        try:
-            card_spans = _detect_card_numbers(context, value)
-        except Exception as error:  # noqa: BLE001 - falls back below
-            # Without the card scan, the deprecated recognizer finds what cards
-            # it can. It misses layouts Arcjet's card detection finds, so what
-            # it finds is denied but finding nothing proves nothing (below).
-            context.log.warning(
-                "card detection failed, so card numbers were found with the "
-                "built-in recognizer instead"
-            )
-            card_error = error
-            card_spans = credit_card_recognizer(value)
+        # A card scan that fails raises: without it the result would be
+        # incomplete, so the failure is reported, never a clean result.
+        card_spans = _detect_card_numbers(context, value)
 
         # Card numbers come from Arcjet's card detection alone, the same
         # definition the default backend and the server use, so the model's own
@@ -317,13 +305,7 @@ class _RampartBackend:
         # from the merge, where a longer overlapping span would otherwise
         # replace them, and a span that lies within a card names the same
         # digits, so it is dropped.
-        # A fallback card is added but suppresses nothing: the recognizer is
-        # weaker than card detection, so it must not erase another finding.
-        within_card = (
-            _CardIndex(card_spans).contains
-            if card_error is None
-            else (lambda _span: False)
-        )
+        within_card = _CardIndex(card_spans).contains
 
         # Recognizers take precedence over the model on overlapping text.
         merged = sorted(
@@ -365,24 +347,6 @@ class _RampartBackend:
             else:
                 allowed.append(entity)
 
-        # A failed card scan with nothing denied is not a clean result when
-        # cards would be denied: report the failure instead.
-        cards_denied = (
-            "CREDIT_CARD_NUMBER" in listed
-            if deny_listed
-            else "CREDIT_CARD_NUMBER" not in listed
-        )
-        # Only a denial the SDK keeps counts: one of a recognized built-in or
-        # listed type. Another is dropped downstream.
-        enforced = any(
-            from_analyze_entity(entity.identified_type)
-            in _RECOGNIZED_SENSITIVE_INFO_TYPES
-            or from_analyze_entity(entity.identified_type) in listed
-            for entity in denied
-        )
-        if card_error is not None and not enforced and cards_denied:
-            raise card_error
-
         return SensitiveInfoResult(allowed=allowed, denied=denied)
 
 
@@ -401,12 +365,8 @@ def rampart(options: RampartOptions = RampartOptions()) -> SensitiveInfoBackend:
     deterministic recognizers: ``EMAIL``, ``URL``, ``IP_ADDRESS``, ``SSN``.
     ``CREDIT_CARD_NUMBER`` is detected by Arcjet's own card detection, the same
     as the default backend, whatever recognizers are configured. If card
-    detection fails, the deprecated :func:`credit_card_recognizer` finds card
-    numbers instead. It misses some layouts card detection finds and reads some
-    other numbers as cards, so its cards are added like any other finding,
-    classified by the rule, and hide no other finding. When no denial of a
-    built-in or listed type remains and card numbers would be denied, the
-    backend raises the card detection error rather than return a clean result.
+    detection fails, the backend raises the error rather than return a partial
+    or clean result.
 
     The token-based ``detect`` callback of the ``detect_sensitive_info`` rule is
     **not** used by this backend (the model works on spans, not tokens). Use the
