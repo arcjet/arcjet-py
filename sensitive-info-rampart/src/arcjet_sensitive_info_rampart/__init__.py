@@ -42,6 +42,7 @@ from arcjet._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
 )
 
 from ._entities import (
@@ -295,9 +296,12 @@ class _RampartBackend:
 
         model_spans = self._run_model(value)
         recognizer_spans = run_recognizers(value, self._recognizers)
-        # A card scan that fails raises: without it the result would be
-        # incomplete, so the failure is reported, never a clean result.
-        card_spans = _detect_card_numbers(context, value)
+        card_error: Optional[Exception] = None
+        try:
+            card_spans = _detect_card_numbers(context, value)
+        except Exception as error:
+            card_error = error
+            card_spans = []
 
         # Card numbers come from Arcjet's card detection alone, the same
         # definition the default backend and the server use, so the model's own
@@ -346,6 +350,14 @@ class _RampartBackend:
                 denied.append(entity)
             else:
                 allowed.append(entity)
+
+        # Without the card scan the result is incomplete, so the failure is
+        # always reported, never a clean result. It carries what the rest of
+        # the scan denied, which the rule still enforces.
+        if card_error is not None:
+            raise SensitiveInfoIncompleteScanError(
+                "card detection failed, so the scan is incomplete", denied
+            ) from card_error
 
         return SensitiveInfoResult(allowed=allowed, denied=denied)
 

@@ -18,6 +18,7 @@ from arcjet._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
     default_backend,
     oversize_input_message,
 )
@@ -85,6 +86,30 @@ class LocalSensitiveInfoError:
 
     message: str
     code: str
+
+
+def _incomplete_scan_result(
+    exc: Exception, allow: tuple[str, ...], deny: tuple[str, ...], start: float
+) -> LocalSensitiveInfoResult | None:
+    """A DENY for what a scan found before it failed part way, if anything."""
+    if not isinstance(exc, SensitiveInfoIncompleteScanError):
+        return None
+    try:
+        denied = _filter_recognized(exc.denied, _accepted_types(allow, deny))
+        entities = [
+            (_detected_entity_type_str(entity), entity.start, entity.end)
+            for entity in denied
+        ]
+    except Exception:
+        return None
+    if not entities:
+        return None
+    return LocalSensitiveInfoResult(
+        conclusion="DENY",
+        detected_entity_types=list(dict.fromkeys(t for t, _, _ in entities)),
+        detected_entities=entities,
+        elapsed_ms=int((time.monotonic() - start) * 1000),
+    )
 
 
 def evaluate_sensitive_info_locally(
@@ -183,6 +208,11 @@ def evaluate_sensitive_info_locally(
         # full string is kept out of application logs.
         log = logger.error if provided_backend is not None else logger.debug
         log("guard: local sensitive info detection error: %s", type(exc).__name__)
+        # A scan that failed part way still denies what it found. With nothing
+        # denied, the error is reported as before.
+        incomplete = _incomplete_scan_result(exc, allow, deny, start)
+        if incomplete is not None:
+            return incomplete
         # Report only the exception type, not str(exc): this message is
         # serialized into the guard proto and sent upstream, and a backend's
         # exception can embed the scanned value (PII).

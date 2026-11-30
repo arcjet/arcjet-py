@@ -33,7 +33,10 @@ from arcjet._rules import (
     SensitiveInfoEntityType,
     detect_sensitive_info,
 )
-from arcjet._sensitive_info_backend import SensitiveInfoBackendContext
+from arcjet._sensitive_info_backend import (
+    SensitiveInfoBackendContext,
+    SensitiveInfoIncompleteScanError,
+)
 from arcjet.proto.decide.v1alpha1 import decide_pb2
 
 # ---------------------------------------------------------------------------
@@ -283,6 +286,57 @@ class TestBackendOption:
         )
         result = evaluate_sensitive_info_locally(ctx, rule)
         assert result is None
+
+    def test_evaluate_incomplete_scan_denies_what_it_found(self):
+        class Incomplete:
+            def detect(self, *a, **k):
+                raise SensitiveInfoIncompleteScanError(
+                    "card detection failed",
+                    [
+                        DetectedSensitiveInfoEntity(
+                            start=0,
+                            end=4,
+                            identified_type=SensitiveInfoEntityCustom(
+                                value="GIVEN_NAME"
+                            ),
+                        ),
+                        DetectedSensitiveInfoEntity(
+                            start=0,
+                            end=4,
+                            identified_type=SensitiveInfoEntityCustom(value="BOGUS"),
+                        ),
+                    ],
+                )
+
+        ctx = RequestContext(sensitive_info_value="Alex")
+        rule = detect_sensitive_info(
+            mode=Mode.LIVE, deny=["GIVEN_NAME"], backend=Incomplete()
+        )
+        result = evaluate_sensitive_info_locally(ctx, rule)
+        assert result is not None
+        assert result.conclusion == decide_pb2.CONCLUSION_DENY
+        assert result.reason.WhichOneof("reason") == "error"
+        assert "SensitiveInfoIncompleteScanError" in result.reason.error.message
+
+    def test_evaluate_incomplete_scan_with_nothing_known_returns_none(self):
+        class Incomplete:
+            def detect(self, *a, **k):
+                raise SensitiveInfoIncompleteScanError(
+                    "card detection failed",
+                    [
+                        DetectedSensitiveInfoEntity(
+                            start=0,
+                            end=4,
+                            identified_type=SensitiveInfoEntityCustom(value="BOGUS"),
+                        )
+                    ],
+                )
+
+        ctx = RequestContext(sensitive_info_value="Alex")
+        rule = detect_sensitive_info(
+            mode=Mode.LIVE, deny=["GIVEN_NAME"], backend=Incomplete()
+        )
+        assert evaluate_sensitive_info_locally(ctx, rule) is None
 
     def test_evaluate_malformed_backend_output_returns_none(self):
         # A backend returning something that is not a SensitiveInfoResult must

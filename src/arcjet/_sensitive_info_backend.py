@@ -31,7 +31,11 @@ from typing import (
 from arcjet._logging import logger
 
 if TYPE_CHECKING:
-    from arcjet._analyze import SensitiveInfoEntities, SensitiveInfoResult
+    from arcjet._analyze import (
+        DetectedSensitiveInfoEntity,
+        SensitiveInfoEntities,
+        SensitiveInfoResult,
+    )
 
 # The sensitive info types the bundled WASM engine detects natively.
 NATIVE_SENSITIVE_INFO_TYPES: frozenset[str] = frozenset(
@@ -175,6 +179,24 @@ def default_backend() -> SensitiveInfoBackend:
     from arcjet._local import _WASM_SENSITIVE_INFO_BACKEND
 
     return _WASM_SENSITIVE_INFO_BACKEND
+
+
+class SensitiveInfoIncompleteScanError(Exception):
+    """Raised by a :class:`SensitiveInfoBackend` when part of its scan failed,
+    carrying what it denied from the rest.
+
+    The failure is always reported. With entities in :attr:`denied`, the
+    ``detect_sensitive_info`` rule and the Guard sensitive-info rule still deny
+    them, with the error as the reason; with none, the scan is reported as an
+    error.
+    """
+
+    def __init__(
+        self, message: str, denied: Sequence[DetectedSensitiveInfoEntity]
+    ) -> None:
+        super().__init__(message)
+        self.denied: list[DetectedSensitiveInfoEntity] = list(denied)
+        """Entities denied by the part of the scan that completed."""
 
 
 @dataclass(frozen=True, slots=True)

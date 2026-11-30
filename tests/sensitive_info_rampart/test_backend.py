@@ -19,6 +19,7 @@ from arcjet._analyze import SensitiveInfoEntitiesAllow, SensitiveInfoEntitiesDen
 from arcjet._sensitive_info_backend import (
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
 )
 
 _CTX = SensitiveInfoBackendContext(log=logging.getLogger("test.rampart"))
@@ -172,7 +173,7 @@ class TestRampartBackend:
         )
         assert result.denied == []
 
-    def test_failed_card_scan_raises_whatever_else_is_found(self, monkeypatch):
+    def test_failed_card_scan_raises_with_what_else_is_denied(self, monkeypatch):
         def fail(context, value):
             raise RuntimeError("no wasm")
 
@@ -182,13 +183,15 @@ class TestRampartBackend:
                 recognizers=(), run_model=_model_returning((6, 12, "SURNAME"))
             )
         )
-        for entities in (
-            _deny("CREDIT_CARD_NUMBER"),
-            _deny("SURNAME"),
-            _deny("EMAIL"),
+        for entities, denied in (
+            (_deny("CREDIT_CARD_NUMBER"), []),
+            (_deny("SURNAME"), ["SURNAME"]),
+            (_deny("EMAIL"), []),
         ):
-            with pytest.raises(RuntimeError, match="no wasm"):
+            with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
                 backend.detect(_CTX, "Hello Rivera", entities)
+            assert isinstance(raised.value.__cause__, RuntimeError)
+            assert _typenames(raised.value.denied) == denied
 
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.

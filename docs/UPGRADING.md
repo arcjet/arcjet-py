@@ -59,5 +59,8 @@ notes for the list.
 With `arcjet-sensitive-info-rampart`, card numbers come from the core package's
 card detection. `credit_card_recognizer` is deprecated and no longer in
 `default_recognizers`, and card labels from a recognizer or the model are
-ignored. If card detection fails, the backend raises the error rather than
-return a partial or clean result.
+ignored. If card detection fails, the backend raises
+`arcjet.SensitiveInfoIncompleteScanError`, carrying what the rest of the scan
+denied. A custom backend can raise it too. The rule still denies those
+entities, with the error as the reason; with nothing denied, the error is
+reported as before.

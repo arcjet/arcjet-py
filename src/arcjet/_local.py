@@ -53,6 +53,7 @@ from ._sensitive_info_backend import (
     NATIVE_SENSITIVE_INFO_TYPES,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
     oversize_input_message,
 )
 
@@ -610,7 +611,29 @@ def evaluate_sensitive_info_locally(
         # the full string is not logged to avoid leaking PII.
         log = logger.error if rule.backend is not None else logger.debug
         log("local sensitive info detection error: %s", type(exc).__name__)
-        return None
+        # A scan that failed part way still denies what it found, with the
+        # error as the reason. With nothing denied, the error falls through to
+        # the remote Decide API as before.
+        if not isinstance(exc, SensitiveInfoIncompleteScanError):
+            return None
+        try:
+            denied = filter_recognized_entities(
+                exc.denied, accepted_sensitive_info_types(rule.allow, rule.deny)
+            )
+        except Exception:
+            return None
+        if not denied:
+            return None
+        return decide_pb2.RuleResult(
+            rule_id="",
+            state=_rule_state(rule.mode),
+            conclusion=decide_pb2.CONCLUSION_DENY,
+            reason=decide_pb2.Reason(
+                error=decide_pb2.ErrorReason(
+                    message=f"sensitive info backend error: {type(exc).__name__}"
+                )
+            ),
+        )
 
     if rule.backend is not None:
         # Validate the types a third-party backend returned rather than trusting
