@@ -302,11 +302,14 @@ class _RampartBackend:
         except Exception as error:
             scan_error = error
             model_spans = []
-        try:
-            recognizer_spans = run_recognizers(value, self._recognizers)
-        except Exception as error:
-            scan_error = scan_error or error
-            recognizer_spans = []
+        # Each recognizer runs on its own, so one that raises keeps what the
+        # others found; their spans keep the recognizers' order.
+        recognizer_spans: list[DetectedSpan] = []
+        for recognizer in self._recognizers:
+            try:
+                recognizer_spans.extend(run_recognizers(value, (recognizer,)))
+            except Exception as error:
+                scan_error = scan_error or error
         try:
             card_spans = _detect_card_numbers(context, value)
         except Exception as error:

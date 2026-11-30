@@ -389,3 +389,26 @@ class TestScannerFailures:
         with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
             backend.detect(_CTX, "Hello Rivera", _deny("SURNAME"))
         assert _typenames(raised.value.denied) == ["SURNAME"]
+
+    def test_failed_recognizer_keeps_the_other_recognizers_in_either_order(self):
+        def email(value):
+            return [DetectedSpan(start=5, end=21, type="EMAIL")]
+
+        def surname(value):
+            return [DetectedSpan(start=26, end=32, type="SURNAME")]
+
+        def boom(value):
+            raise RuntimeError("recognizer failed")
+
+        value = "mail jane@example.com and Rivera"
+        for recognizers in (
+            (email, boom, surname),
+            (boom, email, surname),
+            (email, surname, boom),
+        ):
+            backend = rampart(
+                RampartOptions(recognizers=recognizers, run_model=_model_returning())
+            )
+            with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+                backend.detect(_CTX, value, _deny("EMAIL", "SURNAME"))
+            assert sorted(_typenames(raised.value.denied)) == ["EMAIL", "SURNAME"]
