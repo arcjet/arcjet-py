@@ -187,7 +187,7 @@ class TestRampartBackend:
         result = backend.detect(_CTX, "Hello Rivera", _deny("SURNAME"))
         assert _typenames(result.denied) == ["SURNAME"]
 
-    def test_failed_card_scan_with_nothing_to_deny_raises(self, monkeypatch):
+    def test_failed_card_scan_finds_cards_with_the_recognizer(self, monkeypatch):
         import arcjet_sensitive_info_rampart as rampart_module
 
         def fail(context, value):
@@ -195,8 +195,11 @@ class TestRampartBackend:
 
         monkeypatch.setattr(rampart_module, "_detect_card_numbers", fail)
         backend = rampart(RampartOptions(recognizers=(), run_model=_model_returning()))
-        with pytest.raises(RuntimeError, match="no wasm"):
-            backend.detect(_CTX, "nothing here", _deny("CREDIT_CARD_NUMBER"))
+        card = " ".join(["4111", "1111", "1111", "1111"])
+        result = backend.detect(_CTX, f"card {card} ok", _deny("CREDIT_CARD_NUMBER"))
+        assert [(d.start, d.end) for d in result.denied] == [(5, 5 + len(card))]
+        clean = backend.detect(_CTX, "nothing here", _deny("CREDIT_CARD_NUMBER"))
+        assert clean.denied == []
 
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.

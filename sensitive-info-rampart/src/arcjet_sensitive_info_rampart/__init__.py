@@ -57,7 +57,13 @@ from ._model import (
     aggregate_tokens,
     create_model_runner,
 )
-from ._recognizers import DetectedSpan, Recognizer, default_recognizers, run_recognizers
+from ._recognizers import (
+    DetectedSpan,
+    Recognizer,
+    credit_card_recognizer,
+    default_recognizers,
+    run_recognizers,
+)
 
 __all__ = [
     "rampart",
@@ -289,12 +295,17 @@ class _RampartBackend:
 
         model_spans = self._run_model(value)
         recognizer_spans = run_recognizers(value, self._recognizers)
-        card_error: Optional[Exception] = None
         try:
             card_spans = _detect_card_numbers(context, value)
-        except Exception as error:  # noqa: BLE001 - reported below
-            card_error = error
-            card_spans = []
+        except Exception:  # noqa: BLE001 - falls back below
+            # Without the card scan, cards would go unreported, so the
+            # deprecated recognizer finds them instead: never report a clean
+            # result for text that was not scanned for cards.
+            context.log.warning(
+                "card detection failed, so card numbers were found with the "
+                "built-in recognizer instead"
+            )
+            card_spans = credit_card_recognizer(value)
 
         # Card numbers come from Arcjet's card detection alone, the same
         # definition the default backend and the server use, so the model's own
@@ -343,17 +354,6 @@ class _RampartBackend:
                 denied.append(entity)
             else:
                 allowed.append(entity)
-
-        # Without the card scan the result is incomplete. A denial already found
-        # still stands; otherwise report the failure rather than a clean result.
-        if card_error is not None:
-            if denied:
-                context.log.warning(
-                    "card detection failed, so card numbers were not scanned; "
-                    "denying on the other findings"
-                )
-            else:
-                raise card_error
 
         return SensitiveInfoResult(allowed=allowed, denied=denied)
 

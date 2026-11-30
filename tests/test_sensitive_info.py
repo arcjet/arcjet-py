@@ -177,7 +177,16 @@ class TestBackendOption:
 
     @pytest.mark.parametrize(
         "name",
-        ["emails", "EMIAL", "credit-card", "phone_number", "Ip-Address", "EMA\u0406L"],
+        [
+            "emails",
+            "EMIAL",
+            "credit-card",
+            "phone_number",
+            "Ip-Address",
+            "EMA\u0406L",
+            # Full-width forms fold to ASCII.
+            "\uff25\uff2d\uff21\uff29\uff2c",
+        ],
     )
     def test_lookalike_builtin_name_rejected_even_with_detect(self, name):
         with pytest.raises(ValueError, match="looks like the built-in type"):

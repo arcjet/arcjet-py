@@ -71,7 +71,9 @@ Deterministic recognizers additionally detect the structured, validatable types
 `EMAIL`, `URL`, `IP_ADDRESS`, and `SSN`, mirroring Rampart's deterministic
 redaction layer. Phone numbers are left to the model because their digit shape
 overlaps with financial and government identifiers. On overlapping text the
-recognizer result wins over the model.
+recognizer result wins over the model. A card is always kept and a span inside
+a card is dropped; a span that only partly overlaps a card is kept alongside
+it.
 
 `CREDIT_CARD_NUMBER` is detected by Arcjet's own card detection from the core
 `arcjet` package, the same as the default backend, whatever recognizers are
