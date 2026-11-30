@@ -58,7 +58,10 @@ def _make_allow_response(
             result_id=f"gres_{i}",
             config_id=sub.config_id,
             input_id=sub.input_id,
-            type=pb.GuardRuleType.Value(f"GUARD_RULE_TYPE_{kind.upper()}"),
+            type=cast(
+                pb.GuardRuleType,
+                pb.GuardRuleType.Value(f"GUARD_RULE_TYPE_{kind.upper()}"),
+            ),
         )
         getattr(result, kind).conclusion = pb.GUARD_CONCLUSION_ALLOW
         if kind == "token_bucket":
