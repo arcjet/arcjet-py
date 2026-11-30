@@ -53,6 +53,7 @@ from ._sensitive_info_backend import (
     NATIVE_SENSITIVE_INFO_TYPES,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
     oversize_input_message,
 )
 
@@ -523,6 +524,23 @@ def filter_recognized_entities(
     return [e for e in entities if _detected_entity_type_str(e) in accepted]
 
 
+def _sensitive_info_failure(rule: SensitiveInfoDetection) -> decide_pb2.RuleResult:
+    """An ERROR result for a sensitive info scan that could not complete.
+
+    The message is fixed: a backend's error can quote the scanned value.
+    """
+    return decide_pb2.RuleResult(
+        rule_id="",
+        state=_rule_state(rule.mode),
+        conclusion=decide_pb2.CONCLUSION_ERROR,
+        reason=decide_pb2.Reason(
+            error=decide_pb2.ErrorReason(
+                message="local sensitive info detection failed"
+            )
+        ),
+    )
+
+
 def evaluate_sensitive_info_locally(
     ctx: RequestContext,
     rule: SensitiveInfoDetection,
@@ -530,8 +548,13 @@ def evaluate_sensitive_info_locally(
     """Evaluate a SensitiveInfoDetection rule locally.
 
     Runs the rule's configured ``backend`` (or the default WASM engine) and
-    returns a proto RuleResult, or None if the backend is unavailable, no value
-    was provided, or detection errored.
+    returns a proto RuleResult, or None if no value was provided.
+
+    The value is never sent to the remote Decide API, so the server cannot
+    detect what a failed local scan missed. A scan that could not run, or
+    failed, is an ERROR result rather than None, so the caller sees the failure
+    instead of a clean allow. A scan that failed part way still denies what it
+    found (see :class:`SensitiveInfoIncompleteScanError`).
 
     A value longer than the backend's declared ``max_input_chars`` is denied
     without running the backend: the result has conclusion DENY and an error
@@ -562,11 +585,10 @@ def evaluate_sensitive_info_locally(
 
     backend = rule.backend
     if backend is None:
-        # Gate the default path on WASM availability so an unavailable component
-        # falls through to the remote Decide API rather than producing a local
-        # allow decision.
+        # Without the WASM component nothing is scanned, which is a failure,
+        # not a local allow.
         if _get_component() is None:
-            return None
+            return _sensitive_info_failure(rule)
         backend = _WASM_SENSITIVE_INFO_BACKEND
 
     # Deny input longer than the backend scans, without running it. Scanning a
@@ -597,20 +619,38 @@ def evaluate_sensitive_info_locally(
         )
         # Read the result shape inside the exception boundary too: a malformed
         # backend return (e.g. not a SensitiveInfoResult) makes this access raise,
-        # which should fail closed to the remote Decide API rather than crash
-        # local evaluation.
+        # which is reported as an ERROR result rather than crash local
+        # evaluation.
         allowed, denied = result.allowed, result.denied
     except Exception as exc:
-        # A user-provided backend that raises would otherwise fail silently and
-        # fall through with no local detection, so surface it at error level. The
+        # A user-provided backend that raises is surfaced at error level. The
         # default WASM path logs at debug like the other local evaluators
-        # (bot/email/filter), since transient component failures fall through to
-        # the remote Decide API. Log only the exception type — the message can
-        # embed the scanned value, and this evaluator handles sensitive input, so
-        # the full string is not logged to avoid leaking PII.
+        # (bot/email/filter); either way the failure is an ERROR result. Log
+        # only the exception type: the message can embed the scanned value.
         log = logger.error if rule.backend is not None else logger.debug
         log("local sensitive info detection error: %s", type(exc).__name__)
-        return None
+        # A scan that failed part way still denies what it found, with the
+        # error as the reason. With nothing denied, it is an ERROR result.
+        if not isinstance(exc, SensitiveInfoIncompleteScanError):
+            return _sensitive_info_failure(rule)
+        try:
+            denied = filter_recognized_entities(
+                exc.denied, accepted_sensitive_info_types(rule.allow, rule.deny)
+            )
+        except Exception:
+            return _sensitive_info_failure(rule)
+        if not denied:
+            return _sensitive_info_failure(rule)
+        return decide_pb2.RuleResult(
+            rule_id="",
+            state=_rule_state(rule.mode),
+            conclusion=decide_pb2.CONCLUSION_DENY,
+            reason=decide_pb2.Reason(
+                error=decide_pb2.ErrorReason(
+                    message=f"sensitive info backend error: {type(exc).__name__}"
+                )
+            ),
+        )
 
     if rule.backend is not None:
         # Validate the types a third-party backend returned rather than trusting

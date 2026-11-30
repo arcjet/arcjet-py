@@ -34,12 +34,15 @@ from arcjet._analyze import (
     DetectedSensitiveInfoEntity,
     SensitiveInfoEntities,
     SensitiveInfoEntitiesDeny,
+    SensitiveInfoEntityCreditCardNumber,
     SensitiveInfoResult,
 )
+from arcjet._local import WasmSensitiveInfoBackend
 from arcjet._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
 )
 
 from ._entities import (
@@ -55,7 +58,12 @@ from ._model import (
     aggregate_tokens,
     create_model_runner,
 )
-from ._recognizers import DetectedSpan, Recognizer, default_recognizers, run_recognizers
+from ._recognizers import (
+    DetectedSpan,
+    Recognizer,
+    default_recognizers,
+    run_recognizers,
+)
 
 __all__ = [
     "rampart",
@@ -117,8 +125,13 @@ class RampartOptions:
     :data:`~arcjet_sensitive_info_rampart._recognizers.default_recognizers`).
     These handle structured, validatable types other than phone numbers, whose
     digit shape overlaps with financial and government identifiers. They are
-    the supported extension point for custom detection. Pass ``()`` to rely on
-    the model alone."""
+    the supported extension point for custom detection. Pass ``()`` to disable
+    these recognizers; the model and card detection still run.
+
+    Card numbers are detected by Arcjet's own card detection in the core
+    ``arcjet`` package, whatever recognizers are configured, so a recognizer's
+    card labels are ignored. If card detection fails, the backend raises
+    the error."""
 
     run_model: Optional[ModelRunner] = None
     """Override the model runner. Intended for testing — supply a function that
@@ -190,6 +203,43 @@ def merge_spans(groups: Sequence[Sequence[DetectedSpan]]) -> list[DetectedSpan]:
     return accepted
 
 
+class _CardIndex:
+    """Card spans indexed for containment checks in ``O(log n)``."""
+
+    def __init__(self, cards: Sequence[DetectedSpan]) -> None:
+        ordered = sorted(cards, key=lambda c: c.start)
+        self._starts = [c.start for c in ordered]
+        # The largest end among the cards that start at or before each index.
+        self._max_ends: list[int] = []
+        furthest = -1
+        for card in ordered:
+            furthest = max(furthest, card.end)
+            self._max_ends.append(furthest)
+
+    def contains(self, span: DetectedSpan) -> bool:
+        """Whether one card covers all of ``span``."""
+        i = bisect.bisect_right(self._starts, span.start)
+        return i > 0 and self._max_ends[i - 1] >= span.end
+
+
+_CARD_ENTITIES = SensitiveInfoEntitiesDeny(
+    entities=[SensitiveInfoEntityCreditCardNumber()]
+)
+_WASM_BACKEND = WasmSensitiveInfoBackend()
+
+
+def _detect_card_numbers(
+    context: SensitiveInfoBackendContext, value: str
+) -> list[DetectedSpan]:
+    """Find card numbers with Arcjet's card detection in the core package."""
+    result = _WASM_BACKEND.detect(context, value, _CARD_ENTITIES)
+    return [
+        DetectedSpan(start=e.start, end=e.end, type="CREDIT_CARD_NUMBER")
+        for e in result.denied
+        if isinstance(e.identified_type, SensitiveInfoEntityCreditCardNumber)
+    ]
+
+
 class _RampartBackend:
     """A :class:`SensitiveInfoBackend` backed by the Rampart model + recognizers."""
 
@@ -244,11 +294,57 @@ class _RampartBackend:
             )
             value = value[: self._max_input_chars]
 
-        model_spans = self._run_model(value)
-        recognizer_spans = run_recognizers(value, self._recognizers)
+        # Each scanner runs whatever another raises, so one that fails cannot
+        # discard what the others found.
+        scan_error: Optional[Exception] = None
+        try:
+            model_spans = self._run_model(value)
+        except Exception as error:
+            scan_error = error
+            model_spans = []
+        # Each recognizer runs on its own, so one that raises keeps what the
+        # others found; their spans keep the recognizers' order.
+        recognizer_spans: list[DetectedSpan] = []
+        for recognizer in self._recognizers:
+            try:
+                recognizer_spans.extend(run_recognizers(value, (recognizer,)))
+            except Exception as error:
+                scan_error = scan_error or error
+        try:
+            card_spans = _detect_card_numbers(context, value)
+        except Exception as error:
+            scan_error = scan_error or error
+            card_spans = []
+
+        # Card numbers come from Arcjet's card detection alone, the same
+        # definition the default backend and the server use, so the model's own
+        # card labels, and a recognizer's, are ignored. Cards are kept apart
+        # from the merge, where a longer overlapping span would otherwise
+        # replace them, and a span that lies within a card names the same
+        # digits, so it is dropped.
+        within_card = _CardIndex(card_spans).contains
 
         # Recognizers take precedence over the model on overlapping text.
-        merged = merge_spans([recognizer_spans, model_spans])
+        merged = sorted(
+            [
+                *card_spans,
+                *merge_spans(
+                    [
+                        [
+                            s
+                            for s in recognizer_spans
+                            if s.type != "CREDIT_CARD_NUMBER" and not within_card(s)
+                        ],
+                        [
+                            s
+                            for s in model_spans
+                            if s.type != "CREDIT_CARD_NUMBER" and not within_card(s)
+                        ],
+                    ]
+                ),
+            ],
+            key=lambda span: (span.start, span.end),
+        )
 
         listed = {from_analyze_entity(e) for e in entities.entities}
         deny_listed = isinstance(entities, SensitiveInfoEntitiesDeny)
@@ -268,6 +364,14 @@ class _RampartBackend:
             else:
                 allowed.append(entity)
 
+        # Without every scanner the result is incomplete, so the failure is
+        # always reported, never a clean result. It carries what the rest of
+        # the scan denied, which the rule still enforces.
+        if scan_error is not None:
+            raise SensitiveInfoIncompleteScanError(
+                "sensitive info detection failed, so the scan is incomplete", denied
+            ) from scan_error
+
         return SensitiveInfoResult(allowed=allowed, denied=denied)
 
 
@@ -283,8 +387,11 @@ def rampart(options: RampartOptions = RampartOptions()) -> SensitiveInfoBackend:
     ``BANK_ACCOUNT``, ``ROUTING_NUMBER``, ``GOVERNMENT_ID``, ``PASSPORT``,
     ``DRIVERS_LICENSE``, ``BUILDING_NUMBER``, ``STREET_NAME``,
     ``SECONDARY_ADDRESS``, ``CITY``, ``STATE``, ``ZIP_CODE``. Detected by
-    deterministic recognizers: ``EMAIL``, ``URL``, ``IP_ADDRESS``, ``SSN``,
-    ``CREDIT_CARD_NUMBER``.
+    deterministic recognizers: ``EMAIL``, ``URL``, ``IP_ADDRESS``, ``SSN``.
+    ``CREDIT_CARD_NUMBER`` is detected by Arcjet's own card detection, the same
+    as the default backend, whatever recognizers are configured. If card
+    detection fails, the backend raises the error rather than return a partial
+    or clean result.
 
     The token-based ``detect`` callback of the ``detect_sensitive_info`` rule is
     **not** used by this backend (the model works on spans, not tokens). Use the

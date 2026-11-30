@@ -19,6 +19,7 @@ from arcjet._analyze import SensitiveInfoEntitiesAllow, SensitiveInfoEntitiesDen
 from arcjet._sensitive_info_backend import (
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
 )
 
 _CTX = SensitiveInfoBackendContext(log=logging.getLogger("test.rampart"))
@@ -130,6 +131,67 @@ class TestRampartBackend:
         result = backend.detect(_CTX, "x" * 30, _allow("GIVEN_NAME"))
         assert _typenames(result.allowed) == ["GIVEN_NAME"]
         assert _typenames(result.denied) == ["STREET_NAME"]
+
+    def test_card_numbers_found_with_recognizers_disabled(self):
+        backend = rampart(RampartOptions(recognizers=(), run_model=_model_returning()))
+        result = backend.detect(
+            _CTX, "card 4242 4242 4242 4242", _deny("CREDIT_CARD_NUMBER")
+        )
+        assert [(e.start, e.end) for e in result.denied] == [(5, 24)]
+        assert _typenames(result.denied) == ["CREDIT_CARD_NUMBER"]
+
+    def test_model_card_labels_not_used(self):
+        backend = rampart(
+            RampartOptions(run_model=_model_returning((6, 11, "CREDIT_CARD_NUMBER")))
+        )
+        result = backend.detect(
+            _CTX, "order 12345 shipped", _deny("CREDIT_CARD_NUMBER")
+        )
+        assert result.denied == []
+
+    def test_card_kept_when_longer_span_overlaps(self):
+        backend = rampart(
+            RampartOptions(run_model=_model_returning((0, 24, "STREET_NAME")))
+        )
+        result = backend.detect(
+            _CTX, "card 4242 4242 4242 4242", _deny("CREDIT_CARD_NUMBER")
+        )
+        assert [(e.start, e.end) for e in result.denied] == [(5, 24)]
+        assert _typenames(result.denied) == ["CREDIT_CARD_NUMBER"]
+
+    def test_recognizer_card_labels_not_used(self):
+        backend = rampart(
+            RampartOptions(
+                recognizers=(
+                    lambda value: [DetectedSpan(6, 11, "CREDIT_CARD_NUMBER")],
+                ),
+                run_model=_model_returning(),
+            )
+        )
+        result = backend.detect(
+            _CTX, "order 12345 shipped", _deny("CREDIT_CARD_NUMBER")
+        )
+        assert result.denied == []
+
+    def test_failed_card_scan_raises_with_what_else_is_denied(self, monkeypatch):
+        def fail(context, value):
+            raise RuntimeError("no wasm")
+
+        monkeypatch.setattr("arcjet_sensitive_info_rampart._detect_card_numbers", fail)
+        backend = rampart(
+            RampartOptions(
+                recognizers=(), run_model=_model_returning((6, 12, "SURNAME"))
+            )
+        )
+        for entities, denied in (
+            (_deny("CREDIT_CARD_NUMBER"), []),
+            (_deny("SURNAME"), ["SURNAME"]),
+            (_deny("EMAIL"), []),
+        ):
+            with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+                backend.detect(_CTX, "Hello Rivera", entities)
+            assert isinstance(raised.value.__cause__, RuntimeError)
+            assert _typenames(raised.value.denied) == denied
 
     def test_recognizer_wins_over_model_on_overlap(self):
         # Model labels the email span as a name; the recognizer must win.
@@ -300,3 +362,53 @@ class TestMaxInputCharsOption:
             f"sensitive info input of {len(value)} characters exceeds the backend "
             "limit of 20"
         )
+
+
+class TestScannerFailures:
+    def test_failed_model_raises_with_the_cards_found(self):
+        def fail(value):
+            raise RuntimeError("model failed to load")
+
+        backend = rampart(RampartOptions(recognizers=(), run_model=fail))
+        with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+            backend.detect(
+                _CTX, "card 4111 1111 1111 1111", _deny("CREDIT_CARD_NUMBER")
+            )
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert _typenames(raised.value.denied) == ["CREDIT_CARD_NUMBER"]
+
+    def test_failed_recognizer_raises_with_what_else_is_denied(self):
+        def fail(value):
+            raise RuntimeError("recognizer failed")
+
+        backend = rampart(
+            RampartOptions(
+                recognizers=(fail,), run_model=_model_returning((6, 12, "SURNAME"))
+            )
+        )
+        with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+            backend.detect(_CTX, "Hello Rivera", _deny("SURNAME"))
+        assert _typenames(raised.value.denied) == ["SURNAME"]
+
+    def test_failed_recognizer_keeps_the_other_recognizers_in_either_order(self):
+        def email(value):
+            return [DetectedSpan(start=5, end=21, type="EMAIL")]
+
+        def surname(value):
+            return [DetectedSpan(start=26, end=32, type="SURNAME")]
+
+        def boom(value):
+            raise RuntimeError("recognizer failed")
+
+        value = "mail jane@example.com and Rivera"
+        for recognizers in (
+            (email, boom, surname),
+            (boom, email, surname),
+            (email, surname, boom),
+        ):
+            backend = rampart(
+                RampartOptions(recognizers=recognizers, run_model=_model_returning())
+            )
+            with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+                backend.detect(_CTX, value, _deny("EMAIL", "SURNAME"))
+            assert sorted(_typenames(raised.value.denied)) == ["EMAIL", "SURNAME"]

@@ -68,10 +68,21 @@ The model detects: `GIVEN_NAME`, `SURNAME`, `EMAIL`, `PHONE_NUMBER`, `URL`,
 `CITY`, `STATE`, and `ZIP_CODE`.
 
 Deterministic recognizers additionally detect the structured, validatable types
-`EMAIL`, `URL`, `IP_ADDRESS`, `SSN`, and `CREDIT_CARD_NUMBER` (Luhn-validated),
-mirroring Rampart's deterministic redaction layer. Phone numbers are left to
-the model because their digit shape overlaps with financial and government
-identifiers. On overlapping text the recognizer result wins over the model.
+`EMAIL`, `URL`, `IP_ADDRESS`, and `SSN`, mirroring Rampart's deterministic
+redaction layer. Phone numbers are left to the model because their digit shape
+overlaps with financial and government identifiers. On overlapping text the
+recognizer result wins over the model. A card is always kept and a span inside
+it is dropped; a span that only partly overlaps a card is kept alongside it.
+
+`CREDIT_CARD_NUMBER` is detected by Arcjet's own card detection from the core
+`arcjet` package, the same as the default backend, whatever recognizers are
+configured. The model's card labels are not used. If card detection, the
+model or a recognizer fails, the backend raises
+`arcjet.SensitiveInfoIncompleteScanError`, carrying what the rest of the scan
+denied. In `LIVE` mode the rule still denies those, with the error as the
+reason, and with nothing denied `protect()` returns an `ERROR` decision rather
+than a clean allow. In `DRY_RUN` mode the failure is listed in the decision's
+results and the decision is unchanged.
 
 ### Phone recognizer migration
 

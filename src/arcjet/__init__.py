@@ -37,6 +37,7 @@ from ._sensitive_info_backend import (
     SensitiveInfoBackend,
     SensitiveInfoBackendContext,
     SensitiveInfoBackendOptions,
+    SensitiveInfoIncompleteScanError,
 )
 
 __all__ = [
@@ -57,6 +58,7 @@ __all__ = [
     "SensitiveInfoBackend",
     "SensitiveInfoBackendContext",
     "SensitiveInfoBackendOptions",
+    "SensitiveInfoIncompleteScanError",
     "filter_request",
     "fixed_window",
     "IpInfo",

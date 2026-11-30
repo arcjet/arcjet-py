@@ -516,7 +516,7 @@ def test_sensitive_info_value_survives_context_reconstruction(
 
     captured_ctx = {}
 
-    def capture_local_rules(ctx, rules):
+    def capture_local_rules(ctx, rules, failures=None):
         captured_ctx["sensitive_info_value"] = ctx.sensitive_info_value
         return None  # proceed to remote
 
@@ -565,7 +565,7 @@ def test_filter_local_survives_context_reconstruction(
 
     captured_ctx = {}
 
-    def capture_local_rules(ctx, rules):
+    def capture_local_rules(ctx, rules, failures=None):
         captured_ctx["filter_local"] = ctx.filter_local
         return None
 
@@ -696,7 +696,7 @@ def test_local_deny_report_redacts_prompt_injection_message(
     from arcjet._decision import Decision
     from arcjet.proto.decide.v1alpha1 import decide_pb2
 
-    def deny_locally(ctx, rules):
+    def deny_locally(ctx, rules, failures=None):
         stub_dec = decide_pb2.Decision(
             id="local_deny",
             conclusion=decide_pb2.CONCLUSION_DENY,

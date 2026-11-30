@@ -234,6 +234,55 @@ class TestSensitiveInfoBackendOption:
         assert isinstance(result, LocalSensitiveInfoError)
         assert result.code == "SENSITIVE_INFO_ERROR"
 
+    def test_incomplete_scan_denies_what_it_found(self) -> None:
+        from arcjet import SensitiveInfoIncompleteScanError
+        from arcjet._analyze import (
+            DetectedSensitiveInfoEntity,
+            SensitiveInfoEntityCustom,
+        )
+
+        class Incomplete:
+            def detect(self, *a, **k):
+                raise SensitiveInfoIncompleteScanError(
+                    "card detection failed",
+                    [
+                        DetectedSensitiveInfoEntity(
+                            start=0,
+                            end=4,
+                            identified_type=SensitiveInfoEntityCustom("GIVEN_NAME"),
+                        )
+                    ],
+                )
+
+        rule = LocalDetectSensitiveInfo(deny=["GIVEN_NAME"], backend=Incomplete())
+        inp = rule("Alex")
+        result = evaluate_sensitive_info_locally(
+            inp.text,
+            allow=inp.config.allow,
+            deny=inp.config.deny,
+            backend=inp.config.backend,
+        )
+        assert isinstance(result, LocalSensitiveInfoResult)
+        assert result.conclusion == "DENY"
+        assert result.detected_entities == [("GIVEN_NAME", 0, 4)]
+
+    def test_incomplete_scan_that_found_nothing_is_an_error(self) -> None:
+        from arcjet import SensitiveInfoIncompleteScanError
+
+        class Incomplete:
+            def detect(self, *a, **k):
+                raise SensitiveInfoIncompleteScanError("card detection failed", [])
+
+        rule = LocalDetectSensitiveInfo(deny=["GIVEN_NAME"], backend=Incomplete())
+        inp = rule("Alex")
+        result = evaluate_sensitive_info_locally(
+            inp.text,
+            allow=inp.config.allow,
+            deny=inp.config.deny,
+            backend=inp.config.backend,
+        )
+        assert isinstance(result, LocalSensitiveInfoError)
+
     def test_malformed_backend_output_returns_sensitive_info_error(self) -> None:
         # A backend returning something that is not a SensitiveInfoResult must
         # fail closed to a LocalSensitiveInfoError rather than crash request
