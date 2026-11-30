@@ -51,19 +51,20 @@ def _make_allow_response(
     """Build a minimal ALLOW GuardResponse matching the number of submissions."""
     results = []
     for i, sub in enumerate(submissions):
-        results.append(
-            pb.GuardRuleResult(
-                result_id=f"gres_{i}",
-                config_id=sub.config_id,
-                input_id=sub.input_id,
-                type=pb.GUARD_RULE_TYPE_TOKEN_BUCKET,
-                token_bucket=pb.ResultTokenBucket(
-                    conclusion=pb.GUARD_CONCLUSION_ALLOW,
-                    remaining_tokens=99,
-                    max_tokens=100,
-                ),
-            )
+        kind = sub.rule.WhichOneof("rule")
+        if kind == "detect_prompt_injection":
+            kind = "prompt_injection"
+        result = pb.GuardRuleResult(
+            result_id=f"gres_{i}",
+            config_id=sub.config_id,
+            input_id=sub.input_id,
+            type=pb.GuardRuleType.Value(f"GUARD_RULE_TYPE_{kind.upper()}"),
         )
+        getattr(result, kind).conclusion = pb.GUARD_CONCLUSION_ALLOW
+        if kind == "token_bucket":
+            result.token_bucket.remaining_tokens = 99
+            result.token_bucket.max_tokens = 100
+        results.append(result)
     return pb.GuardResponse(
         decision=pb.GuardDecision(
             id="gdec_test",
@@ -218,6 +219,9 @@ class PolicySyncClient(FakeSyncClient):
                 id="gdec_policy",
                 conclusion=self.conclusion,
                 reason=pb.GUARD_REASON_SENSITIVE_INFO,
+                rule_results=_make_allow_response(
+                    list(request.rule_submissions)
+                ).decision.rule_results,
                 policy_evaluation=pb.GuardPolicyEvaluation(
                     revision=request.local_policy_revision,
                     refresh_required=bool(self.policies),
@@ -250,6 +254,9 @@ class PolicyAsyncClient(FakeAsyncClient):
                 id="gdec_policy",
                 conclusion=self.conclusion,
                 reason=pb.GUARD_REASON_SENSITIVE_INFO,
+                rule_results=_make_allow_response(
+                    list(request.rule_submissions)
+                ).decision.rule_results,
                 policy_evaluation=pb.GuardPolicyEvaluation(
                     revision=request.local_policy_revision,
                     refresh_required=bool(self.policies),
@@ -317,6 +324,47 @@ class MalformedPolicyAsyncClient(PolicyAsyncClient):
             pb.GuardRequest.FromString(request.SerializeToString())
         )
         return self.response
+
+
+@pytest.mark.parametrize("mode,expected", [("LIVE", "DENY"), ("DRY_RUN", "ALLOW")])
+def test_guard_requires_live_results(mode, expected) -> None:
+    guard = _make_guard_sync(
+        FakeSyncClient(lambda _submissions: _make_allow_response([]))
+    )
+    rule = TokenBucket(refill_rate=10, interval_seconds=60, max_tokens=100, mode=mode)
+    decision = guard.guard([rule(key="user")], label="tool.execute")
+    assert decision.conclusion == expected
+    assert not decision.has_failed_open()
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "verdict", "type", "payload", "mode", "conflict"]
+)
+def test_guard_requires_the_submitted_live_rule_verdict(fault: str) -> None:
+    def response(submissions: list[Any]) -> pb.GuardResponse:
+        result = _make_allow_response(submissions)
+        proof = result.decision.rule_results[0]
+        if fault == "verdict":
+            proof.token_bucket.conclusion = pb.GUARD_CONCLUSION_UNSPECIFIED
+        elif fault == "type":
+            proof.type = pb.GUARD_RULE_TYPE_FIXED_WINDOW
+        elif fault == "payload":
+            proof.fixed_window.conclusion = pb.GUARD_CONCLUSION_ALLOW
+        elif fault == "mode":
+            proof.mode = pb.GUARD_RULE_MODE_DRY_RUN
+        elif fault == "conflict":
+            contradiction = result.decision.rule_results.add()
+            contradiction.CopyFrom(proof)
+            contradiction.token_bucket.conclusion = pb.GUARD_CONCLUSION_DENY
+        return result
+
+    guard = _make_guard_sync(FakeSyncClient(response))
+    rule = TokenBucket(refill_rate=1, interval_seconds=60, max_tokens=10)
+    decision = guard.guard([rule(key="user")], label="proof.check")
+    assert decision.conclusion == ("ALLOW" if fault == "none" else "DENY")
+    assert any(
+        r.code == "REQUIRED_RULE_INCOMPLETE" for r in decision.error_results()
+    ) == (fault != "none")
 
 
 class FakeErrorAsyncClient:
@@ -508,7 +556,7 @@ class TestHelpers:
 
     def test_make_error_decision(self) -> None:
         d = _make_error_decision("oops")
-        assert d.conclusion == "ALLOW"
+        assert d.conclusion == "DENY"
         assert d.reason == "ERROR"
         r = d.results[0]
         assert isinstance(r, RuleResultError)
@@ -841,18 +889,18 @@ class TestArcjetGuardSync:
             label="test",
             metadata={"bad": object()},  # type: ignore[invalid-argument-type]
         )
-        assert decision.conclusion == "ALLOW"
+        assert decision.conclusion == "DENY"
         assert [w.code for w in decision.warnings] == ["AJ1017"]
 
-    def test_fail_open_on_transport_error(self) -> None:
+    def test_deny_on_transport_error(self) -> None:
         guard = _make_guard_sync(FakeErrorSyncClient())
         rule = TokenBucket(refill_rate=10, interval_seconds=60, max_tokens=100)
         decision = guard.guard([rule(key="x")], label="test")
-        assert decision.conclusion == "ALLOW"
+        assert decision.conclusion == "DENY"
         assert decision.reason == "ERROR"
         assert decision.has_error()
         # A transport failure fails open: ALLOW with a synthetic error result.
-        assert decision.has_failed_open()
+        assert not decision.has_failed_open()
         errs = decision.error_results()
         assert len(errs) == 1
         assert errs[0].code == "TRANSPORT_ERROR"
@@ -1207,14 +1255,14 @@ class TestArcjetGuardAsync:
         assert req.label == "async-guard"
         assert dict(req.metadata_json) == {"k": '"v"'}
 
-    def test_fail_open_on_transport_error(self) -> None:
+    def test_deny_on_transport_error(self) -> None:
         guard = _make_guard(FakeErrorAsyncClient())
         rule = TokenBucket(refill_rate=10, interval_seconds=60, max_tokens=100)
         decision = self._run(guard.guard([rule(key="x")], label="test"))
-        assert decision.conclusion == "ALLOW"
+        assert decision.conclusion == "DENY"
         assert decision.reason == "ERROR"
         assert decision.has_error()
-        assert decision.has_failed_open()
+        assert not decision.has_failed_open()
         errs = decision.error_results()
         assert len(errs) == 1
         assert errs[0].code == "TRANSPORT_ERROR"

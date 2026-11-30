@@ -57,7 +57,7 @@ async def guard_action(
         action: A short name for the checkpoint, passed to the guard server.
         guard: The Arcjet client. Defaults to the registered one; ``None`` still
             uses the registered client if one exists. With nothing registered
-            the call fails open into an error decision, and ``on_guard_error``
+            the call returns an error denial, and ``on_guard_error``
             governs from there.
         actor: Who is performing the action.
         inputs: Values offered for remote policy evaluation.
@@ -130,7 +130,7 @@ def guard_action_sync(
         action: A short name for the checkpoint, passed to the guard server.
         guard: The Arcjet client. Defaults to the registered one; ``None`` still
             uses the registered client if one exists. With nothing registered
-            the call fails open into an error decision, and ``on_guard_error``
+            the call returns an error denial, and ``on_guard_error``
             governs from there.
         actor: Who is performing the action.
         inputs: Values offered for remote policy evaluation.

@@ -154,20 +154,20 @@ class TestUnregisterArcjet:
 
 
 class TestNothingRegistered:
-    def test_guard_fails_open_rather_than_raising(self) -> None:
+    def test_guard_denies_rather_than_raising(self) -> None:
         decision = asyncio.run(guard([], label="test"))
 
         # Both halves matter. A plain ALLOW would satisfy the first assertion
         # too, and that is the actual bug worth catching: a silent bypass that
         # looks exactly like a guard which ran and permitted the call.
-        assert decision.conclusion == "ALLOW"
-        assert decision.has_failed_open()
+        assert decision.conclusion == "DENY"
+        assert not decision.has_failed_open()
 
-    def test_guard_sync_fails_open_rather_than_raising(self) -> None:
+    def test_guard_sync_denies_rather_than_raising(self) -> None:
         decision = guard_sync([], label="test")
 
-        assert decision.conclusion == "ALLOW"
-        assert decision.has_failed_open()
+        assert decision.conclusion == "DENY"
+        assert not decision.has_failed_open()
 
     def test_the_fail_open_decision_says_why(self) -> None:
         decision = asyncio.run(guard([], label="test"))
@@ -210,17 +210,17 @@ class TestSyncAsyncFlavor:
         assert client.guards == ["ok"]
         assert client.diagnostics == []
 
-    def test_async_guard_with_a_sync_client_fails_open(self) -> None:
+    def test_async_guard_with_a_sync_client_denies(self) -> None:
         client = sync_recorder()
         register_arcjet(client)
 
         decision = asyncio.run(guard([], label="test"))
 
-        assert decision.has_failed_open()
+        assert not decision.has_failed_open()
         assert client.guards == []
         assert client.diagnostics == [CLIENT_FLAVOR_MISMATCH]
 
-    def test_sync_guard_with_an_async_client_fails_open(self) -> None:
+    def test_sync_guard_with_an_async_client_denies(self) -> None:
         client = async_recorder()
         register_arcjet(client)
 
@@ -228,7 +228,7 @@ class TestSyncAsyncFlavor:
 
         # The important half: it must not return a coroutine dressed up as a
         # decision, which is what calling through blindly would produce.
-        assert decision.has_failed_open()
+        assert not decision.has_failed_open()
         assert client.guards == []
         assert client.diagnostics == [CLIENT_FLAVOR_MISMATCH]
 
@@ -554,19 +554,19 @@ class TestRegistryActorAndInputs:
             assert client.guards[0].label == "support.reply"
             assert client.guards[0].rules == ()
 
-    def test_unregistered_sync_guard_with_actor_still_fails_open(self) -> None:
+    def test_unregistered_sync_guard_with_actor_still_denies(self) -> None:
         """Passing an actor with nothing registered still fails open, never raises."""
         decision = guard_sync(label="x", actor="u")
 
-        assert decision.has_failed_open()
-        assert decision.conclusion == "ALLOW"
+        assert not decision.has_failed_open()
+        assert decision.conclusion == "DENY"
 
-    def test_unregistered_async_guard_with_actor_still_fails_open(self) -> None:
+    def test_unregistered_async_guard_with_actor_still_denies(self) -> None:
         """The unregistered async path fails open the same way."""
         decision = asyncio.run(guard(label="x", actor="u"))
 
-        assert decision.has_failed_open()
-        assert decision.conclusion == "ALLOW"
+        assert not decision.has_failed_open()
+        assert decision.conclusion == "DENY"
 
 
 class TestCaptureAmbientSequence:

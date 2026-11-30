@@ -651,15 +651,14 @@ class TestRegisteredClientSync:
             )
 
     def test_no_registered_client_allow_mode(self, reset_sequence_context):
-        """With nothing registered, on_guard_error='allow' runs it."""
-        result = guard_action_sync(
-            lambda: "value",
-            action="thing.done",
-            guard=None,
-            on_guard_error="allow",
-        )
-
-        assert result == "value"
+        """The absence of an enforcing client always blocks the action."""
+        with pytest.raises(ArcjetUnavailableError):
+            guard_action_sync(
+                lambda: pytest.fail("unguarded action ran"),
+                action="thing.done",
+                guard=None,
+                on_guard_error="allow",
+            )
 
 
 class TestCaptureFailureSync:
@@ -854,18 +853,15 @@ class BlockLangChain:
 
 sys.meta_path.insert(0, BlockLangChain())
 
-# Now import arcjet.guard
-from arcjet.guard import guard_action_sync
+# Now import arcjet.guard and exercise the failure path.
+from arcjet.guard import ArcjetUnavailableError, guard_action_sync
 
-# And use it
-result = guard_action_sync(
-    lambda: "success",
-    action="test",
-    guard=None,
-    on_guard_error="allow",
-)
-
-assert result == "success"
+try:
+    guard_action_sync(lambda: "unsafe", action="test", guard=None)
+except ArcjetUnavailableError:
+    pass
+else:
+    raise AssertionError("Guard authorized the action without a client")
 assert not [m for m in sys.modules if m.startswith("langchain")]
 print("ok")
 """

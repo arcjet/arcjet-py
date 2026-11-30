@@ -249,7 +249,7 @@ class ArcjetTestClient:
             )
         )
         return _make_error_decision(
-            "guard() was called on the Arcjet test client; no rules ran"
+            "guard() was called on the Arcjet test client; no rules ran", fail_open=True
         )
 
     async def flush(self, timeout_ms: Optional[int] = None) -> None:
