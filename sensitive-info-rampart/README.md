@@ -76,11 +76,13 @@ it is dropped; a span that only partly overlaps a card is kept alongside it.
 
 `CREDIT_CARD_NUMBER` is detected by Arcjet's own card detection from the core
 `arcjet` package, the same as the default backend, whatever recognizers are
-configured. The model's card labels are not used. If card detection fails, the
-backend raises `arcjet.SensitiveInfoIncompleteScanError`, carrying what the
-rest of the scan denied. The rule still denies those, with the error as the
-reason. With nothing denied, `protect()` returns an `ERROR` decision rather
-than a clean allow.
+configured. The model's card labels are not used. If card detection, the
+model or a recognizer fails, the backend raises
+`arcjet.SensitiveInfoIncompleteScanError`, carrying what the rest of the scan
+denied. In `LIVE` mode the rule still denies those, with the error as the
+reason, and with nothing denied `protect()` returns an `ERROR` decision rather
+than a clean allow. In `DRY_RUN` mode the failure is listed in the decision's
+results and the decision is unchanged.
 
 ### Phone recognizer migration
 

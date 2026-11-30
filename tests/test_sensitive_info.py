@@ -1296,3 +1296,49 @@ class TestLocalScanFailureOnDecision:
         out = _with_local_failures(allow, self._failures(Mode.DRY_RUN))
         assert out.conclusion == decide_pb2.CONCLUSION_ALLOW
         assert len(out.rule_results) == 1
+
+    def test_dry_run_incomplete_scan_with_denials_is_listed(self):
+        from arcjet._client import _with_local_failures
+
+        class Incomplete:
+            def detect(self, *a, **k):
+                raise SensitiveInfoIncompleteScanError(
+                    "card detection failed",
+                    [
+                        DetectedSensitiveInfoEntity(
+                            start=0,
+                            end=4,
+                            identified_type=SensitiveInfoEntityCustom(
+                                value="GIVEN_NAME"
+                            ),
+                        )
+                    ],
+                )
+
+        failures: list[decide_pb2.RuleResult] = []
+        ctx = RequestContext(sensitive_info_value="Alex")
+        rule = detect_sensitive_info(
+            mode=Mode.DRY_RUN, deny=["GIVEN_NAME"], backend=Incomplete()
+        )
+        assert _run_local_rules(ctx, (rule,), failures) is None
+        assert len(failures) == 1
+        assert failures[0].conclusion == decide_pb2.CONCLUSION_DENY
+        assert failures[0].state == decide_pb2.RULE_STATE_DRY_RUN
+
+        allow = decide_pb2.Decision(id="d1", conclusion=decide_pb2.CONCLUSION_ALLOW)
+        out = _with_local_failures(allow, failures)
+        assert out.conclusion == decide_pb2.CONCLUSION_ALLOW
+        assert list(out.rule_results) == failures
+
+    def test_fail_open_error_keeps_its_reason_and_lists_the_failure(self):
+        from arcjet._client import _with_local_failures
+
+        failures = self._failures(Mode.LIVE)
+        errored = decide_pb2.Decision(
+            conclusion=decide_pb2.CONCLUSION_ERROR,
+            reason=decide_pb2.Reason(error=decide_pb2.ErrorReason(message="timeout")),
+        )
+        out = _with_local_failures(errored, failures)
+        assert out.conclusion == decide_pb2.CONCLUSION_ERROR
+        assert out.reason.error.message == "timeout"
+        assert list(out.rule_results) == failures

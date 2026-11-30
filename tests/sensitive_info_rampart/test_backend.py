@@ -362,3 +362,30 @@ class TestMaxInputCharsOption:
             f"sensitive info input of {len(value)} characters exceeds the backend "
             "limit of 20"
         )
+
+
+class TestScannerFailures:
+    def test_failed_model_raises_with_the_cards_found(self):
+        def fail(value):
+            raise RuntimeError("model failed to load")
+
+        backend = rampart(RampartOptions(recognizers=(), run_model=fail))
+        with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+            backend.detect(
+                _CTX, "card 4111 1111 1111 1111", _deny("CREDIT_CARD_NUMBER")
+            )
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert _typenames(raised.value.denied) == ["CREDIT_CARD_NUMBER"]
+
+    def test_failed_recognizer_raises_with_what_else_is_denied(self):
+        def fail(value):
+            raise RuntimeError("recognizer failed")
+
+        backend = rampart(
+            RampartOptions(
+                recognizers=(fail,), run_model=_model_returning((6, 12, "SURNAME"))
+            )
+        )
+        with pytest.raises(SensitiveInfoIncompleteScanError) as raised:
+            backend.detect(_CTX, "Hello Rivera", _deny("SURNAME"))
+        assert _typenames(raised.value.denied) == ["SURNAME"]

@@ -70,3 +70,8 @@ sent to Arcjet, so the server cannot detect what the local scan missed. In
 `LIVE` mode, `protect()` turns an `ALLOW` from Arcjet into an `ERROR` decision
 and lists the failed rule in its results. In `DRY_RUN` mode, the failed rule is
 only listed.
+
+For an `ERROR` decision, both `is_allowed()` and `is_denied()` are false. An
+application that admits a request only when `is_allowed()` is true will now
+block a request it previously admitted. To keep failing open, block only when
+`is_denied()` is true, and log or alert on `is_error()`.

@@ -375,7 +375,10 @@ def _run_local_rules(
             continue
 
         local_results.append(result)
-        if result.conclusion == decide_pb2.CONCLUSION_ERROR and failures is not None:
+        # A rule that could not scan reports an error reason: an ERROR, or a
+        # DENY for what an incomplete scan found. A live DENY short-circuits
+        # below; anything else is kept for the remote decision.
+        if failures is not None and result.reason.WhichOneof("reason") == "error":
             failures.append(result)
 
         # Short-circuit: if a local rule denies in RUN mode, return immediately
@@ -408,9 +411,10 @@ def _with_local_failures(
 
     A local sensitive-info value is never sent to the remote Decide API, so the
     server cannot cover for a failed local scan. A live failure turns an ALLOW
-    into an ERROR, which ``is_allowed()`` still treats as allowed, so the caller
-    sees ``is_error()`` rather than a clean allow. A dry-run failure is only
-    listed in the results.
+    into an ERROR, so the caller sees ``is_error()`` rather than a clean allow.
+    For an ERROR, both ``is_allowed()`` and ``is_denied()`` are false. A
+    dry-run failure is only listed in the results, as is any failure on a
+    decision that is not an ALLOW.
     """
     if not failures:
         return decision
@@ -1024,7 +1028,7 @@ class Arcjet:
                         error=decide_pb2.ErrorReason(message=str(e))
                     ),
                 )
-                return Decision(d)
+                return Decision(_with_local_failures(d, local_failures))
             logger.error(
                 "arcjet transport error: error=%s api_ms=%.3f prepare_ms=%.3f total_ms=%.3f rules=%d",
                 str(e),
@@ -1077,7 +1081,7 @@ class Arcjet:
                         )
                     ),
                 )
-                return Decision(d)
+                return Decision(_with_local_failures(d, local_failures))
             logger.error(
                 "arcjet invalid response: error=%s api_ms=%.3f prepare_ms=%.3f total_ms=%.3f rules=%d",
                 "missing decision in response",
@@ -1599,7 +1603,7 @@ class ArcjetSync:
                         error=decide_pb2.ErrorReason(message=str(e))
                     ),
                 )
-                return Decision(d)
+                return Decision(_with_local_failures(d, local_failures))
             logger.error(
                 "arcjet transport error: error=%s api_ms=%.3f prepare_ms=%.3f total_ms=%.3f rules=%d",
                 str(e),
@@ -1652,7 +1656,7 @@ class ArcjetSync:
                         )
                     ),
                 )
-                return Decision(d)
+                return Decision(_with_local_failures(d, local_failures))
             logger.error(
                 "arcjet invalid response: error=%s api_ms=%.3f prepare_ms=%.3f total_ms=%.3f rules=%d",
                 "missing decision in response",
