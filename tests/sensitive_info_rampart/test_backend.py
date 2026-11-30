@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+import arcjet_sensitive_info_rampart as rampart_module
 import pytest
 from arcjet_sensitive_info_rampart import RampartOptions, merge_spans, rampart
 from arcjet_sensitive_info_rampart._entities import (
@@ -173,8 +174,6 @@ class TestRampartBackend:
         assert result.denied == []
 
     def test_failed_card_scan_still_denies_other_findings(self, monkeypatch):
-        import arcjet_sensitive_info_rampart as rampart_module
-
         def fail(context, value):
             raise RuntimeError("no wasm")
 
@@ -188,8 +187,6 @@ class TestRampartBackend:
         assert _typenames(result.denied) == ["SURNAME"]
 
     def test_failed_card_scan_finds_cards_with_the_recognizer(self, monkeypatch):
-        import arcjet_sensitive_info_rampart as rampart_module
-
         def fail(context, value):
             raise RuntimeError("no wasm")
 
@@ -209,8 +206,6 @@ class TestRampartBackend:
         assert backend.detect(_CTX, "nothing here", _deny("EMAIL")).denied == []
 
     def test_failed_card_scan_fallback_card_does_not_hide_a_denial(self, monkeypatch):
-        import arcjet_sensitive_info_rampart as rampart_module
-
         # An 18-digit Luhn-valid number the recognizer reads as a card but
         # card detection does not: the model's bank account is still denied.
         value = "acct 400000000000000002"
@@ -231,8 +226,6 @@ class TestRampartBackend:
         assert "BANK_ACCOUNT" in _typenames(failed.denied)
 
     def test_failed_card_scan_ignores_a_denial_the_sdk_drops(self, monkeypatch):
-        import arcjet_sensitive_info_rampart as rampart_module
-
         def fail(context, value):
             raise RuntimeError("no wasm")
 

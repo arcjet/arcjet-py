@@ -402,10 +402,11 @@ def rampart(options: RampartOptions = RampartOptions()) -> SensitiveInfoBackend:
     ``CREDIT_CARD_NUMBER`` is detected by Arcjet's own card detection, the same
     as the default backend, whatever recognizers are configured. If card
     detection fails, the deprecated :func:`credit_card_recognizer` finds card
-    numbers instead. It misses some layouts card detection finds: a card it
-    finds is denied, and when it denies nothing and card numbers would be
-    denied, the backend raises the card detection error rather than return a
-    clean result.
+    numbers instead. It misses some layouts card detection finds and reads some
+    other numbers as cards, so its cards are added like any other finding,
+    classified by the rule, and hide no other finding. When no denial of a
+    built-in or listed type remains and card numbers would be denied, the
+    backend raises the card detection error rather than return a clean result.
 
     The token-based ``detect`` callback of the ``detect_sensitive_info`` rule is
     **not** used by this backend (the model works on spans, not tokens). Use the

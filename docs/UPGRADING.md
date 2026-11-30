@@ -61,7 +61,8 @@ card detection. `credit_card_recognizer` is deprecated and no longer in
 `default_recognizers`, and card labels from a recognizer or the model are
 ignored. If card detection fails, card numbers are found with
 `credit_card_recognizer` instead, even with `recognizers=()`. It uses a pattern
-and the Luhn check, not the core issuer table, and misses some layouts: a card
-it finds is denied, and when it denies nothing and card numbers would be
-denied, the backend raises the card detection error rather than return a clean
-result.
+and the Luhn check, not the core issuer table. It misses some layouts card detection finds and reads some other numbers as
+cards, so its cards are added like any other finding, classified by the rule,
+and hide no other finding. When no denial of a built-in or listed type remains
+and card numbers would be denied, the backend raises the card detection error
+rather than return a clean result.
