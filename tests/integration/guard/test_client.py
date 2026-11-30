@@ -902,7 +902,7 @@ class TestArcjetGuardSync:
         assert decision.conclusion == "DENY"
         assert decision.reason == "ERROR"
         assert decision.has_error()
-        # A transport failure fails open: ALLOW with a synthetic error result.
+        # A transport failure denies with a synthetic error result.
         assert not decision.has_failed_open()
         errs = decision.error_results()
         assert len(errs) == 1
