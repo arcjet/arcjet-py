@@ -207,8 +207,8 @@ async def chat(request: Request, body: ChatRequest) -> Any:
         correlation_id=correlation_id,
     )
     # `protect()` is fail-open. An evaluated DENY is `is_denied()`. An
-    # unevaluated request (transport / invalid response) is `is_error()` —
-    # the request-path equivalent of Guard's `has_failed_open()`. Either way
+    # unevaluated request (transport / invalid response) is `is_error()` — the
+    # request-path equivalent of a Guard DENY with reason `ERROR`. Either way
     # this route refuses to start the agent.
     if decision.is_denied():
         status = 429 if decision.reason.is_rate_limit() else 403
@@ -221,13 +221,12 @@ async def chat(request: Request, body: ChatRequest) -> Any:
         return JSONResponse({"error": "policy unavailable"}, status_code=503)
 
     with arcjet_sequence(correlation_id=correlation_id):
-        # Screen inbound user text yourself. There is no `guard_inbound`
-        # helper and no inbound hook on the Strands bus (`MessageAddedEvent`
-        # is observe-only; `BeforeInvocationEvent.cancel` aborts the whole
-        # run, not a prompt screen). Core `guard()` fails open — an
-        # unevaluated policy is an ALLOW with `has_failed_open()` — so this
-        # route refuses to start `invoke_async` on either DENY or a
-        # failed-open ALLOW.
+        # Screen inbound user text yourself. There is no `guard_inbound` helper
+        # and no inbound hook on the Strands bus (`MessageAddedEvent` is
+        # observe-only; `BeforeInvocationEvent.cancel` aborts the whole run,
+        # not a prompt screen). Core `guard()` fails closed: an unevaluated
+        # policy is a DENY with reason `ERROR`, so this route returns a 503 and
+        # does not start `invoke_async`.
         inbound = await guard_client.guard(
             (
                 detect_injection(body.message),
@@ -243,20 +242,19 @@ async def chat(request: Request, body: ChatRequest) -> Any:
                 workflow="chat",
             ),
         )
+        if inbound.conclusion == "DENY" and inbound.reason == "ERROR":
+            logger.error("arcjet inbound policy could not be evaluated; failing closed")
+            return JSONResponse({"error": "policy unavailable"}, status_code=503)
         if inbound.conclusion == "DENY":
             logger.warning("arcjet denied inbound text: %s", inbound.reason)
             return JSONResponse({"error": "denied by policy"}, status_code=403)
-        if inbound.has_failed_open():
-            logger.error("arcjet inbound policy could not be evaluated; failing closed")
-            return JSONResponse({"error": "policy unavailable"}, status_code=503)
 
-        # Wrap the authored `@tool`. On DENY the original handler does not
-        # run. The deny is a returned `ArcjetDenialResult` dict — do not
-        # throw (the SDK swallows into `Error: {Type} - {message}`). Fail
-        # closed: if policy cannot be evaluated at all, the tool does not
-        # run. This is the one place Arcjet diverges from its platform-wide
-        # fail-open convention. Pass "allow" to opt out — but note an
-        # evaluated DENY still blocks either way.
+        # Wrap the authored `@tool`. On DENY the original handler does not run.
+        # The deny is a returned `ArcjetDenialResult` dict — do not throw (the
+        # SDK swallows into `Error: {Type} - {message}`). Fail closed: if
+        # policy cannot be evaluated at all, the tool does not run.
+        # `protect()`, by contrast, fails open. Pass "allow" to opt out — but
+        # note an evaluated DENY still blocks either way.
         #
         # Tool-path rules judge the call arguments, not the inbound prompt.
         # `event.interrupt()` is HITL, not a policy gate — this wrap never

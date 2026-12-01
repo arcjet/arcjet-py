@@ -50,11 +50,11 @@ ARCJET_VERIFY_LIVE=1 ARCJET_KEY=ajkey_... uv run python verify.py
 ## `POST /chat`
 
 Sends a message to a CrewAI crew that calls one authored tool (`Send Email`)
-and can also call an unwrapped tool (`Lookup Account`). The route is
-protected by Arcjet request rules (`protect()` is fail-open — check deny /
-`is_error()`). Inbound user text is screened with the core `guard()` call
-before `crew.kickoff` (fail-open — check DENY / `has_failed_open()`). There
-is no `guard_inbound` helper. Tool calls are authorized by
+and can also call an unwrapped tool (`Lookup Account`). The route is protected
+by Arcjet request rules (`protect()` is fail-open — check deny / `is_error()`).
+Inbound user text is screened with the core `guard()` call before
+`crew.kickoff` (fail-closed — an unevaluated policy is a DENY with reason
+`ERROR`). There is no `guard_inbound` helper. Tool calls are authorized by
 `register_arcjet_hooks`. A deny raises `HookAborted(reason, source="arcjet")`
 so the tool does not run. CrewAI swallows every other exception.
 
@@ -95,9 +95,9 @@ an email address in `message` — the crew does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to start the crew anyway.
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`.
 
 A tool-path deny does not become an HTTP 403. `PRE_TOOL_CALL` raises
 `HookAborted` so the tool does not run; CrewAI turns that into the agent-facing

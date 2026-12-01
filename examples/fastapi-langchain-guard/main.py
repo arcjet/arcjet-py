@@ -154,9 +154,8 @@ async def chat(body: ChatRequest, background: BackgroundTasks) -> Any:
             # tool that silently runs unguarded.
             tools=[get_weather],
             # Fail closed: if policy cannot be evaluated at all, the tool does
-            # not run. This is the one place Arcjet diverges from its
-            # platform-wide fail-open convention. Pass "allow" to opt out — but
-            # note an evaluated DENY still blocks either way.
+            # not run. `protect()`, by contrast, fails open. Pass "allow" to opt
+            # out — but note an evaluated DENY still blocks either way.
             on_guard_error="deny",
         )
 

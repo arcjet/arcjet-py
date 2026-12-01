@@ -46,13 +46,12 @@ drives a real ADK `InMemoryRunner` (no Gemini key), see
 ## `POST /chat`
 
 Sends a message to a Google ADK agent that calls one authored tool
-(`send_email`). The route is protected by Arcjet request rules (`protect()`
-is fail-open — check deny / `is_error()`, the request-path equivalent of
-`has_failed_open()`). Inbound user text is screened with the core `guard()`
-call before `runner.run_async` (fail-open — check DENY / `has_failed_open()`).
-There is no `guard_inbound` helper. The authored tool is authorized by
-`guard_tool` as `LlmAgent.before_tool_callback`. Do not also attach
-`guard_plugin` to the same tools.
+(`send_email`). The route is protected by Arcjet request rules (`protect()` is
+fail-open — check deny / `is_error()`). Inbound user text is screened with the
+core `guard()` call before `runner.run_async` (fail-closed — an unevaluated
+policy is a DENY with reason `ERROR`). There is no `guard_inbound` helper. The
+authored tool is authorized by `guard_tool` as `LlmAgent.before_tool_callback`.
+Do not also attach `guard_plugin` to the same tools.
 
 Requires `message` and `session_id` in the JSON body. `session_id` must be a
 printable ASCII id the **app already minted** (at most 256 bytes) — it is the
@@ -94,9 +93,9 @@ an email address in `message` — the agent does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to start `run_async` anyway.
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`.
 
 A tool-path deny does not become an HTTP 403. `guard_tool` returns a skip
 dict with `arcjetDenied` so the handler does not run; the model sees the
