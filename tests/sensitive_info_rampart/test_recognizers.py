@@ -5,6 +5,8 @@ Ported from arcjet-js/sensitive-info-rampart/test/recognizers.test.ts.
 
 from __future__ import annotations
 
+import time
+
 from arcjet_sensitive_info_rampart._recognizers import (
     bank_account_recognizer,
     credit_card_recognizer,
@@ -223,8 +225,11 @@ def test_labelled_structured_candidates_keep_complete_spans():
             "Delivery address: Apartment 27",
             "Apartment 27",
         ),
+        (secondary_address_recognizer, "Suite #4B", "Suite #4B"),
+        (secondary_address_recognizer, "Apt. 12-A", "Apt. 12-A"),
         (state_recognizer, "Billing state: Oregon in a form", "Oregon"),
         (state_recognizer, "Home state: New Jersey in a form", "New Jersey"),
+        (state_recognizer, "State: New\nYork", "New\nYork"),
     ]
     for recognizer, value, expected in cases:
         assert [_text(value, span) for span in recognizer(value)] == [expected]
@@ -235,5 +240,14 @@ def test_labelled_structured_candidates_reject_invalid_values():
     assert routing_number_recognizer("Routing number: 120000004") == []
     assert secondary_address_recognizer("Mailing address: no unit") == []
     assert secondary_address_recognizer("Suite unknown") == []
+    for text in ("step1", "Steam64", "stereo3", "unity3d", "unittest2"):
+        assert secondary_address_recognizer(text) == []
     assert state_recognizer("Mailing state: unknown") == []
     assert bank_account_recognizer("Bank account: none") == []
+
+
+def test_secondary_address_recognizer_handles_long_digit_free_token_promptly():
+    value = "ste-" * 25_000
+    start = time.perf_counter()
+    assert secondary_address_recognizer(value) == []
+    assert time.perf_counter() - start < 2

@@ -105,7 +105,7 @@ _ROUTING_NUMBER = re.compile(
     re.IGNORECASE | re.ASCII,
 )
 _SECONDARY_ADDRESS = re.compile(
-    r"\b(?:apartment|apt\.?|suite|ste\.?|unit)\s*#?\s*[A-Za-z0-9-]*\d[A-Za-z0-9-]*\b",
+    r"\b(?:apartment|apt\.?|suite|ste\.?|unit)(?:\s*#\s*|\s+)[A-Za-z]{0,3}-?\d[A-Za-z0-9-]{0,10}\b",
     re.IGNORECASE | re.ASCII,
 )
 _STATE = re.compile(
@@ -219,8 +219,9 @@ def state_recognizer(value: str) -> list[DetectedSpan]:
     spans: list[DetectedSpan] = []
     for match in _STATE.finditer(value):
         candidate = match.group(1)
-        state = candidate if candidate.lower() in _STATE_NAMES else candidate.split()[0]
-        if state.lower() in _STATE_NAMES:
+        normalized = " ".join(candidate.lower().split())
+        state = candidate if normalized in _STATE_NAMES else candidate.split()[0]
+        if " ".join(state.lower().split()) in _STATE_NAMES:
             spans.append(
                 DetectedSpan(match.start(1), match.start(1) + len(state), "STATE")
             )
