@@ -96,6 +96,41 @@ _IPV6 = re.compile(
     re.ASCII,
 )
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b", re.ASCII)
+_BANK_ACCOUNT = re.compile(
+    r"\b(?:bank\s+account|account\s+number)\s*(?::|#|is)\s*(\d{6,17})\b",
+    re.IGNORECASE | re.ASCII,
+)
+_ROUTING_NUMBER = re.compile(
+    r"\b(?:ABA\s+)?routing\s+(?:number|no\.?)\s*(?::|#|is)\s*(\d{9})\b",
+    re.IGNORECASE | re.ASCII,
+)
+_SECONDARY_ADDRESS = re.compile(
+    r"\b(?:apartment|apt\.?|suite|ste\.?|unit)(?:\s*#\s*|\s+)[A-Za-z]{0,3}-?\d[A-Za-z0-9-]{0,10}\b",
+    re.IGNORECASE | re.ASCII,
+)
+_STATE = re.compile(
+    r"\b(?:mailing|shipping|billing|home)?\s*state\s*:\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)\b",
+    re.IGNORECASE | re.ASCII,
+)
+_STATE_NAMES = frozenset(
+    """alabama alaska arizona arkansas california colorado connecticut delaware florida georgia
+    hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts
+    michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon
+    pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming""".split()
+) | frozenset(
+    (
+        "new hampshire",
+        "new jersey",
+        "new mexico",
+        "new york",
+        "north carolina",
+        "north dakota",
+        "rhode island",
+        "south carolina",
+        "south dakota",
+        "west virginia",
+    )
+)
 # Candidate card numbers: 13–19 digits, optionally split by spaces or dashes.
 _CREDIT_CARD = re.compile(r"\b\d(?:[ -]?\d){12,18}\b", re.ASCII)
 
@@ -145,6 +180,52 @@ def ip_address_recognizer(value: str) -> list[DetectedSpan]:
 def ssn_recognizer(value: str) -> list[DetectedSpan]:
     """US Social Security Number recognizer (dashed form)."""
     return _match_all(value, _SSN, "SSN")
+
+
+def _labelled_values(
+    value: str, pattern: re.Pattern[str], entity_type: str, valid: Callable[[str], bool]
+) -> list[DetectedSpan]:
+    return [
+        DetectedSpan(match.start(1), match.end(1), entity_type)
+        for match in pattern.finditer(value)
+        if valid(match.group(1))
+    ]
+
+
+def bank_account_recognizer(value: str) -> list[DetectedSpan]:
+    """Extract a shaped account candidate only when its label supplies the type."""
+    return _labelled_values(value, _BANK_ACCOUNT, "BANK_ACCOUNT", lambda _: True)
+
+
+def _aba_checksum(candidate: str) -> bool:
+    if candidate == "000000000":
+        return False
+    digits = [int(char) for char in candidate]
+    return (3 * sum(digits[0::3]) + 7 * sum(digits[1::3]) + sum(digits[2::3])) % 10 == 0
+
+
+def routing_number_recognizer(value: str) -> list[DetectedSpan]:
+    """Extract a labelled nine-digit ABA candidate with a valid checksum."""
+    return _labelled_values(value, _ROUTING_NUMBER, "ROUTING_NUMBER", _aba_checksum)
+
+
+def secondary_address_recognizer(value: str) -> list[DetectedSpan]:
+    """Keep the unit designator and number together as one candidate."""
+    return _match_all(value, _SECONDARY_ADDRESS, "SECONDARY_ADDRESS")
+
+
+def state_recognizer(value: str) -> list[DetectedSpan]:
+    """Extract a named US state from an explicit state field."""
+    spans: list[DetectedSpan] = []
+    for match in _STATE.finditer(value):
+        candidate = match.group(1)
+        normalized = " ".join(candidate.lower().split())
+        state = candidate if normalized in _STATE_NAMES else candidate.split()[0]
+        if " ".join(state.lower().split()) in _STATE_NAMES:
+            spans.append(
+                DetectedSpan(match.start(1), match.start(1) + len(state), "STATE")
+            )
+    return spans
 
 
 # --- Phone number validation --------------------------------------------------
@@ -358,6 +439,10 @@ default_recognizers: tuple[Recognizer, ...] = (
     email_recognizer,
     url_recognizer,
     ip_address_recognizer,
+    bank_account_recognizer,
+    routing_number_recognizer,
+    secondary_address_recognizer,
+    state_recognizer,
 )
 
 
