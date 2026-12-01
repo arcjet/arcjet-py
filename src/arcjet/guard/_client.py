@@ -19,6 +19,8 @@ from importlib.metadata import version as pkg_version
 from typing import Any, Protocol, Sequence, Union
 
 import pyqwest
+from connectrpc.code import Code
+from connectrpc.errors import ConnectError
 
 from arcjet._errors import ArcjetError, ArcjetMisconfiguration
 from arcjet._logging import logger
@@ -34,6 +36,7 @@ from arcjet._transport import build_async_transport, build_sync_transport
 from ._capture import build_capture_request, normalize_capture_event
 from ._convert import (
     decision_from_proto,
+    has_local_live_denial,
     local_warnings_to_proto,
     local_warnings_to_sdk,
     rule_to_proto,
@@ -73,7 +76,7 @@ _DEFAULT_BASE_URL = "https://decide.arcjet.com"
 #
 # Sized for the slowest rules rather than the fastest: content moderation and
 # prompt injection take materially longer than a rate-limit check, and a
-# deadline yields a fail-open decision, so a tight default drops those rules
+# deadline denies the decision, so a tight default interrupts those rules
 # instead of evaluating them.
 _DEFAULT_TIMEOUT_MS = 2000
 
@@ -135,7 +138,7 @@ def _build_request(
     # Trim to the SDK ceiling across every metadata map on the request — the
     # envelope plus one per rule — so an oversized blob cannot push the request
     # past the 1 MiB protocol limit and get it rejected. A rejected request is a
-    # fail open, which would let metadata affect the decision.
+    # deny, which would let metadata affect the decision.
     budget_warnings = enforce_metadata_budget(
         [req.metadata_json, *(sub.metadata_json for sub in req.rule_submissions)]
     )
@@ -208,7 +211,10 @@ def _build_local_denial_request(
 def _sanitized_decision_or_local_denial(
     response: pb.GuardResponse, policy: PreparedPolicy
 ) -> Decision:
-    if not response.HasField("decision") or not response.decision.id:
+    if (
+        response.decision.conclusion != pb.GUARD_CONCLUSION_DENY
+        or not response.decision.id
+    ):
         return _make_local_policy_denial(policy)
     return decision_from_proto(response)
 
@@ -244,12 +250,32 @@ def _make_local_policy_denial(policy: PreparedPolicy) -> Decision:
     return replace(converted, id="")
 
 
-def _make_error_decision(message: str) -> Decision:
+def _make_error_decision(
+    message: str, *, fail_open: bool = False, overridable_unavailable: bool = False
+) -> Decision:
     return Decision(
-        conclusion="ALLOW",
+        conclusion="ALLOW" if fail_open else "DENY",
         id="",
         results=(RuleResultError(message=message, code="TRANSPORT_ERROR"),),
         reason="ERROR",
+        _overridable_unavailable=overridable_unavailable,
+    )
+
+
+def _transport_failure(error: Exception, request: pb.GuardRequest) -> Decision:
+    transient = not isinstance(error, ConnectError) or error.code in (
+        Code.UNAVAILABLE,
+        Code.DEADLINE_EXCEEDED,
+        Code.INTERNAL,
+        Code.UNKNOWN,
+    )
+    return _with_local_warnings(
+        _make_error_decision(
+            str(error),
+            overridable_unavailable=transient
+            and not has_local_live_denial(request.rule_submissions),
+        ),
+        request,
     )
 
 
@@ -647,8 +673,10 @@ class ArcjetGuard:
                 headers=_auth_headers(self._key),
                 timeout_ms=self._timeout_ms,
             )
-            if local_denial and resp.HasField("decision") and resp.decision.id:
-                return _with_local_warnings(decision_from_proto(resp), result)
+            if local_denial:
+                return _with_local_warnings(
+                    _sanitized_decision_or_local_denial(resp, prepared), result
+                )
             evaluation = resp.decision.policy_evaluation
             should_refresh = bool(inputs) and (
                 evaluation.refresh_required
@@ -679,12 +707,12 @@ class ArcjetGuard:
             )
             if local_denial:
                 return _with_local_warnings(_make_local_policy_denial(prepared), result)
-            return _with_local_warnings(_make_error_decision(str(e)), result)
+            return _transport_failure(e, result)
 
         decision = (
             _sanitized_decision_or_local_denial(resp, prepared)
             if local_denial
-            else decision_from_proto(resp)
+            else decision_from_proto(resp, result.rule_submissions)
         )
         return _with_local_warnings(decision, result)
 
@@ -899,8 +927,10 @@ class ArcjetGuardSync:
                 headers=_auth_headers(self._key),
                 timeout_ms=self._timeout_ms,
             )
-            if local_denial and resp.HasField("decision") and resp.decision.id:
-                return _with_local_warnings(decision_from_proto(resp), result)
+            if local_denial:
+                return _with_local_warnings(
+                    _sanitized_decision_or_local_denial(resp, prepared), result
+                )
             evaluation = resp.decision.policy_evaluation
             should_refresh = bool(inputs) and (
                 evaluation.refresh_required
@@ -931,12 +961,12 @@ class ArcjetGuardSync:
             )
             if local_denial:
                 return _with_local_warnings(_make_local_policy_denial(prepared), result)
-            return _with_local_warnings(_make_error_decision(str(e)), result)
+            return _transport_failure(e, result)
 
         decision = (
             _sanitized_decision_or_local_denial(resp, prepared)
             if local_denial
-            else decision_from_proto(resp)
+            else decision_from_proto(resp, result.rule_submissions)
         )
         return _with_local_warnings(decision, result)
 

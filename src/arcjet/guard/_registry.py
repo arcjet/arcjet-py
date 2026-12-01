@@ -109,7 +109,7 @@ def unregister_arcjet() -> None:
     exists to avoid.
 
     The cost is that anything calling this clears the application's client and
-    every free call afterwards fails open, so **libraries should not call it**.
+    every free Guard call afterwards denies, so **libraries should not call it**.
     Libraries take a client explicitly.  That is a convention, not something
     enforced here.
 
@@ -187,9 +187,7 @@ async def guard(
     """Evaluate guard rules through the registered async client.
 
     With nothing registered — or with a *sync* client registered, which this
-    cannot await — the call fails open: it returns an ALLOW carrying an error
-    result, so ``decision.has_failed_open()`` is true and a caller that
-    inspects the decision can see that no policy ran.  It does not raise.
+    cannot await — the call returns a DENY carrying an error result.
 
     The decision is the report.  There is deliberately no log line for the
     unregistered case: the client that would have carried a logger is the thing

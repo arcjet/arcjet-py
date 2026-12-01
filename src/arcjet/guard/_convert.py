@@ -7,7 +7,8 @@ directly.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Sequence
 
 from arcjet._errors import ArcjetError
 from arcjet._metadata import LocalWarning, encode_metadata
@@ -521,6 +522,7 @@ def local_warnings_to_sdk(
 
 def decision_from_proto(
     response: pb.GuardResponse,
+    submissions: Sequence[pb.GuardRuleSubmission] | None = None,
 ) -> Decision:
     """Convert a proto ``GuardResponse`` to the SDK ``Decision``.
 
@@ -541,7 +543,15 @@ def decision_from_proto(
     warnings = _warnings_from_proto(response.errors)
 
     proto = response.decision
-    if not proto or not proto.id:
+    if (
+        not proto
+        or not proto.id
+        or (
+            submissions is not None
+            and proto.conclusion
+            not in (pb.GUARD_CONCLUSION_ALLOW, pb.GUARD_CONCLUSION_DENY)
+        )
+    ):
         # No usable decision — synthesize a fail-open ALLOW carrying an error
         # result so error_results / has_failed_open() see the failure.
         error = RuleResultError(
@@ -549,10 +559,13 @@ def decision_from_proto(
             code="NO_DECISION",
         )
         return Decision(
-            conclusion="ALLOW",
+            conclusion="DENY" if submissions is not None else "ALLOW",
             id="",
             results=(error,),
             reason="ERROR",
+            _overridable_unavailable=submissions is not None
+            and proto.conclusion != pb.GUARD_CONCLUSION_DENY
+            and not has_local_live_denial(submissions),
             warnings=warnings,
             _internal_results=(
                 InternalResult(result=error, config_id="", input_id=""),
@@ -586,9 +599,13 @@ def decision_from_proto(
             status=status,
             refresh_required=proto.policy_evaluation.refresh_required,
         )
-    if proto.HasField("policy_evaluation") and proto.policy_evaluation.status in (
-        pb.GUARD_POLICY_STATUS_INCOMPLETE,
-        pb.GUARD_POLICY_STATUS_UNAVAILABLE,
+    if proto.HasField("policy_evaluation") and (
+        proto.policy_evaluation.refresh_required
+        or proto.policy_evaluation.status
+        in (
+            pb.GUARD_POLICY_STATUS_INCOMPLETE,
+            pb.GUARD_POLICY_STATUS_UNAVAILABLE,
+        )
     ):
         policy_errors = (
             RuleResultError(
@@ -612,6 +629,26 @@ def decision_from_proto(
                         reason = _reason_from_oneof(which)
                         break
 
+    policy_results = tuple(
+        _policy_result_from_proto(r) for r in proto.policy_rule_results
+    )
+    overridable_unavailable = False
+    if submissions is not None and conclusion == "ALLOW":
+        if _required_submission_incomplete(submissions, proto.rule_results):
+            policy_errors += (
+                RuleResultError(
+                    code="REQUIRED_RULE_INCOMPLETE",
+                    message="A required Guard rule could not be evaluated",
+                ),
+            )
+        if policy_errors or any(w.code == "AJ1023" for w in warnings):
+            conclusion, reason = "DENY", "ERROR"
+            overridable_unavailable = (
+                not has_local_live_denial(submissions)
+                and not any(result.conclusion == "DENY" for result in results)
+                and not any(rule.result.conclusion == "DENY" for rule in policy_results)
+            )
+
     return Decision(
         conclusion=conclusion,
         id=proto.id,
@@ -620,8 +657,86 @@ def decision_from_proto(
         warnings=warnings,
         _internal_results=tuple(internal_results),
         _policy_errors=policy_errors,
+        _required_checks_completed=submissions is not None and conclusion == "ALLOW",
+        _overridable_unavailable=overridable_unavailable,
         policy_evaluation=policy_evaluation,
-        policy_results=tuple(
-            _policy_result_from_proto(r) for r in proto.policy_rule_results
-        ),
+        policy_results=policy_results,
     )
+
+
+def has_local_live_denial(submissions: Sequence[pb.GuardRuleSubmission]) -> bool:
+    for sub in submissions:
+        if sub.mode == pb.GUARD_RULE_MODE_DRY_RUN:
+            continue
+        kind = sub.rule.WhichOneof("rule")
+        if kind in ("local_custom", "local_sensitive_info"):
+            local = getattr(sub.rule, kind)
+            if (
+                local.WhichOneof("local_result") == "result_computed"
+                and local.result_computed.conclusion == pb.GUARD_CONCLUSION_DENY
+            ):
+                return True
+    return False
+
+
+_RESULT_TYPES = {
+    "token_bucket": pb.GUARD_RULE_TYPE_TOKEN_BUCKET,
+    "fixed_window": pb.GUARD_RULE_TYPE_FIXED_WINDOW,
+    "sliding_window": pb.GUARD_RULE_TYPE_SLIDING_WINDOW,
+    "prompt_injection": pb.GUARD_RULE_TYPE_PROMPT_INJECTION,
+    "moderate_content": pb.GUARD_RULE_TYPE_MODERATE_CONTENT,
+    "local_sensitive_info": pb.GUARD_RULE_TYPE_LOCAL_SENSITIVE_INFO,
+    "local_custom": pb.GUARD_RULE_TYPE_LOCAL_CUSTOM,
+}
+
+
+def _required_submission_incomplete(
+    submissions: Sequence[pb.GuardRuleSubmission],
+    results: Sequence[pb.GuardRuleResult],
+) -> bool:
+    dry_run = {
+        (sub.config_id, sub.input_id)
+        for sub in submissions
+        if sub.mode == pb.GUARD_RULE_MODE_DRY_RUN
+    }
+    if any(
+        result.WhichOneof("result") == "error"
+        and (result.config_id, result.input_id) not in dry_run
+        for result in results
+    ):
+        return True
+    complete: Counter[tuple[str, str, str | None]] = Counter()
+    denied: set[tuple[str, str, str]] = set()
+    for result in results:
+        kind = result.WhichOneof("result")
+        if (
+            kind is None
+            or kind not in _RESULT_TYPES
+            or result.type != _RESULT_TYPES[kind]
+            or result.mode
+            not in (pb.GUARD_RULE_MODE_LIVE, pb.GUARD_RULE_MODE_UNSPECIFIED)
+        ):
+            continue
+        key = (result.config_id, result.input_id, kind)
+        verdict = getattr(result, kind).conclusion
+        if verdict == pb.GUARD_CONCLUSION_DENY:
+            denied.add(key)
+        elif verdict == pb.GUARD_CONCLUSION_ALLOW:
+            complete[key] += 1
+    for sub in submissions:
+        if sub.mode == pb.GUARD_RULE_MODE_DRY_RUN:
+            continue
+        kind = sub.rule.WhichOneof("rule")
+        if kind in ("local_custom", "local_sensitive_info"):
+            local = getattr(sub.rule, kind)
+            if (
+                local.WhichOneof("local_result") != "result_computed"
+                or local.result_computed.conclusion != pb.GUARD_CONCLUSION_ALLOW
+            ):
+                return True
+        result_kind = "prompt_injection" if kind == "detect_prompt_injection" else kind
+        key = (sub.config_id, sub.input_id, result_kind)
+        if not complete[key] or key in denied:
+            return True
+        complete[key] -= 1
+    return False

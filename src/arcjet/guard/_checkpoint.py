@@ -264,7 +264,11 @@ def _outcome_for_completed_action(
     """
     if decision is None:
         return "degraded"
-    if decision.has_failed_open() or degraded is not None:
+    if (
+        decision.has_failed_open()
+        or decision._overridable_unavailable
+        or degraded is not None
+    ):
         return "degraded"
     # The service replaced the label, so no published policy could have matched
     # and the guard did not run. Policy never judged this action.
@@ -293,7 +297,7 @@ def _merged_metadata(explicit: Optional[Metadata], outcome: Outcome) -> Metadata
 def _decision_id(decision: Optional[Decision]) -> Optional[str]:
     """The decision's id, or ``None`` when there is nothing correlatable.
 
-    Every decision the client synthesizes on a fail-open path carries
+    Every decision the client synthesizes without a service decision carries
     ``id=""``.  An empty string is not an id — putting it on an event is junk
     that looks like data.
     """
@@ -349,8 +353,8 @@ def _classify_decision(
 ) -> Optional[BaseException]:
     """Return the exception this outcome requires, or ``None`` to proceed.
 
-    A denied decision always raises, regardless of ``on_guard_error``, which
-    only governs unevaluated policy.
+    A service denial or known rule denial raises. ``on_guard_error`` can
+    allow the action after a local availability failure.
 
     *degraded* is whatever stopped one of the decision's inputs being resolved.
     Guard saw the call either way, so the decision is on the record; what
@@ -360,6 +364,15 @@ def _classify_decision(
     not be evaluated — the two co-occur during an outage.
     """
     if decision.conclusion == "DENY":
+        if decision.reason == "ERROR":
+            if decision._overridable_unavailable and on_guard_error == "allow":
+                logger.warning(
+                    "arcjet: policy for action %r could not be evaluated; proceeding "
+                    "because on_guard_error is 'allow'",
+                    action,
+                )
+                return None
+            return unavailable_error(action, degraded)
         return denied_error(action, decision)
     if label_rejected_by_service(decision):
         # AJ1023: the label was replaced with invalid-label, so no published
@@ -527,7 +540,9 @@ def run_checkpoint_sync(
             decision_readable = False
         if failure is not None:
             outcome: Outcome = (
-                "denied" if decision.conclusion == "DENY" else "unavailable"
+                "denied"
+                if decision.conclusion == "DENY" and decision.reason != "ERROR"
+                else "unavailable"
             )
             _emit_capture(
                 client=guard,
@@ -666,7 +681,9 @@ async def run_checkpoint(
             decision_readable = False
         if failure is not None:
             outcome: Outcome = (
-                "denied" if decision.conclusion == "DENY" else "unavailable"
+                "denied"
+                if decision.conclusion == "DENY" and decision.reason != "ERROR"
+                else "unavailable"
             )
             _emit_capture(
                 client=guard,

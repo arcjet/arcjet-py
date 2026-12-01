@@ -464,11 +464,11 @@ class RuleResultNotRun:
 class RuleResultError:
     """Result for a rule that encountered an error during evaluation.
 
-    Errors are fail-open: conclusion is always ``"ALLOW"``.
+    The rule diagnostic uses ``"ALLOW"``. An incomplete live check denies at the decision level.
     """
 
     conclusion: Literal["ALLOW"] = "ALLOW"
-    """Always ``"ALLOW"`` — errors are fail-open."""
+    """Always ``"ALLOW"`` on this diagnostic."""
 
     reason: Reason = "ERROR"
     """The reason category — always ``"ERROR"`` for errored rules."""
@@ -621,6 +621,8 @@ class Decision:
     _policy_errors: tuple[RuleResultError, ...] = field(
         default=(), repr=False, compare=False
     )
+    _required_checks_completed: bool = field(default=False, repr=False, compare=False)
+    _overridable_unavailable: bool = field(default=False, repr=False, compare=False)
 
     def error_results(self) -> list[RuleResultError]:
         """The results that errored — rules (or the decision itself) that could
@@ -643,7 +645,11 @@ class Decision:
         "Failed open" describes an outcome of *this decision*, not the policy
         configuration.
         """
-        return self.conclusion == "ALLOW" and bool(self.error_results())
+        return (
+            self.conclusion == "ALLOW"
+            and not self._required_checks_completed
+            and bool(self.error_results())
+        )
 
     def has_error(self) -> bool:
         """True if there is any warning or any errored rule.

@@ -1732,13 +1732,11 @@ def guard_tool(
     class: a class that registers or validates its subclasses sees one such
     subclass, at the first ``guard_tool`` call for it.
 
-    Unlike the core Guard client, which returns a fail-open ``ALLOW`` decision
-    when evaluation is degraded, this helper fails closed by default. With
-    ``on_guard_error="deny"``, an exception from the pre-execution checkpoint
-    (actor or input resolution, or Guard itself) or a decision whose
-    ``has_failed_open()`` is true raises :class:`ArcjetToolUnavailableError`
-    without executing the tool. Set ``on_guard_error="allow"`` to execute the
-    tool in either case.
+    Incomplete required checks block by default. With ``on_guard_error="deny"``,
+    the helper raises :class:`ArcjetToolUnavailableError` for unavailable
+    evaluation. Set ``on_guard_error="allow"`` to proceed after an eligible
+    availability failure. Service denials and known live-rule denials still
+    block.
 
     *rules* is a sequence of bound rules, or a callable that returns one for
     each call. The callable takes the same ``(arguments, config)`` as an

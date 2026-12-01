@@ -648,8 +648,7 @@ as a `SERVER` input to the server-side sensitive information detector in an
 It screens values up to about 100 KB, and only it detects the PHI types. It
 allows up to 3 seconds to screen a value over 2 KB, and a live rule fails
 closed if the scan doesn't finish. Set `timeout_ms` on `launch_arcjet()` above
-`3000` so the client doesn't stop waiting first, and deny when
-`decision.has_failed_open()` is `True`. Each `guard()` call screens up to two
+`3000` so the client can wait for the scan. A timeout yields a denial with reason `ERROR`. Each `guard()` call screens up to two
 `SERVER` inputs longer than 2 KB, so to screen text longer than about 100 KB,
 split it into parts and screen each part in its own call.
 
@@ -982,6 +981,19 @@ background tasks where there is no HTTP request object. It gives you
 fine-grained, per-call control over rate limiting, prompt injection detection,
 content moderation, sensitive information detection, and custom rules.
 
+### Migrating to fail-closed Guard
+
+This is a breaking behavior change for direct `guard()` callers. A timeout,
+unavailable response, or missing or invalid live-rule verdict now returns
+`DENY` with reason `ERROR`. A missing result could previously look like an
+ordinary allow. Callers can inspect `decision.error_results()` and choose how
+to handle the denial.
+
+Tool and action wrappers block by default. Set `on_guard_error="allow"` on an
+individual wrapper to proceed after an eligible availability failure. A Guard
+service denial or a known live-rule denial still blocks. HTTP `protect()`
+retains its existing failure behavior.
+
 ### How it differs from `arcjet` / `arcjet_sync`
 
 | | `arcjet` / `arcjet_sync` | `arcjet.guard` |
@@ -1155,16 +1167,17 @@ from arcjet.guard.langchain import (
 )
 ```
 
-**Fail-closed default** — The *checkpoint surfaces* (`guard_action`, `guard_action_sync`, `guard_tool`, `guard_hooks`, `guard_custom_tool`, `guard_events`, `ArcjetMiddleware`, `register_arcjet_hooks`) default to denying when evaluation is unavailable. This is Arcjet's one documented divergence from the platform-wide fail-open convention. Note the scope: the core `guard()` call still fails **open**, returning an ALLOW for which `has_failed_open()` is `True`, as does the request protection API (`arcjet` / `arcjet_sync`). It is the surfaces that wrap a consequential effect which fail closed:
+**Fail-closed Guard** — An RPC failure, unavailable remote policy, or incomplete
+`LIVE` check returns a `DENY` with reason `ERROR`. Checkpoints block by
+default. A call site can set `on_guard_error="allow"` for an unavailable
+SDK verdict. A Guard service denial or a known rule denial still blocks. Use `error_results()` for
+diagnostics. `DRY_RUN` checks remain observational.
 
-- **`on_guard_error="deny"`** (default) — If Guard is unavailable or evaluation fails, the guarded action blocks with `ArcjetUnavailableError`.
-- **`on_guard_error="allow"`** — Opt out: if Guard is unavailable, the action runs anyway. Use this only where availability matters more than enforcement.
+Checkpoint adapters use `ArcjetUnavailableError` for unavailable evaluation
+and `ArcjetDeniedError` for a policy that evaluated and declined the action.
+The adapter's `on_guard_error` still applies to errors it handles separately,
+such as a resolver failure or a legacy client returning a failed-open result.
 
-A `DENY` conclusion always blocks, with `ArcjetDeniedError`, regardless of
-`on_guard_error`. The two errors are deliberately distinct: a denial means policy
-evaluated and said no, while unavailability means the check never happened.
-`on_guard_error` opts out of failing closed on an *unevaluated* policy — never
-out of an evaluated denial.
 
 **Correlation and Sequences** — Trace requests across boundaries using a correlation ID:
 
@@ -1422,28 +1435,11 @@ if the tool has to cross a process boundary. The client is not pickled with it
 into whatever the pickle is stored in — so call `register_arcjet()` in the
 receiving process before loading the tool.
 
-The core `guard()` API and the LangChain helper have intentionally different
-defaults when evaluation is unavailable:
-
-| API | Default when Guard is unavailable | How to change it |
-| --- | --- | --- |
-| `guard()` (core) | Allow (fail open), with `has_failed_open()` returning `True` | Gate manually on `has_failed_open()` |
-| `guard_tool()` | Block (fail closed) | Set `on_guard_error="allow"` |
-
-For `guard_tool()`, unavailable means either that the pre-execution checkpoint
-raised while resolving the actor or policy inputs, or calling Guard, or that
-Guard returned an `ALLOW` decision whose
-`has_failed_open()` is `True`. The latter can result from a deadline, response
-parse failure, local rule failure, missing decision, or server-returned rule
-error—not only an Arcjet Cloud outage.
-
-With the default `on_guard_error="deny"`, the wrapped tool does not execute and
-`ArcjetToolUnavailableError` is raised. This is distinct from
-`ArcjetToolDeniedError`, which represents a real `DENY` decision and carries
-that decision. Handle an unavailable evaluation as an operational failure that
-may warrant alerting or retrying; do not treat it as a policy denial. Set
-`on_guard_error="allow"` only at call sites where availability matters more
-than enforcement, such as a read-only lookup.
+An incomplete Guard decision blocks the tool and raises
+`ArcjetToolUnavailableError`. The tool adapter's `on_guard_error` option
+can still govern resolver failures and legacy fail-open client responses.
+`ArcjetToolDeniedError` carries the decision when enforcement evaluated the tool
+and refused it.
 
 ### Guarding an agent's tool calls
 
@@ -1759,8 +1755,8 @@ tools are skipped.
 
 There is no `guard_inbound` helper. Put prompt-injection and other inbound
 rules on `guard_hooks(..., inbound=...)`. A deny is `{"decision": "block"}`.
-`protect()` and the request path are fail-open — the caller must check
-`has_failed_open()`. These helpers default to `on_guard_error="deny"`.
+`protect()` retains its HTTP availability behavior. Direct `guard()` returns
+an error denial for incomplete required checks. These helpers default to `on_guard_error="deny"`.
 
 #### Screen an authored tool's result
 
@@ -1929,8 +1925,8 @@ Anthropic-cloud bash / read / write run before any customer hook.
 `web_search` / `web_fetch` always run on Anthropic. MCP: Anthropic is
 the client; customer-side Guard is on custom tools and MCP servers
 **they** host. HITL `always_ask` / `user.tool_confirmation` is not
-policy. `protect()` and the request path are fail-open — the caller
-must check `has_failed_open()`. These helpers default to
+policy. `protect()` retains its HTTP availability behavior. Direct `guard()` returns
+an error denial for incomplete required checks. These helpers default to
 `on_guard_error="deny"`.
 
 `claude_managed_agents_context` reads a caller-owned `correlation_id` /
@@ -2455,7 +2451,7 @@ request's metadata exceeds 768 KiB in total (keys plus JSON-encoded values,
 counted before compression). That ceiling sits well above anything the server
 would accept — its own caps allow roughly 512 KiB in a single map — and exists
 only so oversized metadata cannot push a request past the 1 MiB protocol limit,
-where it would be rejected outright and fail open.
+where it would be rejected.
 
 Two behaviours differ between the Python and JavaScript SDKs:
 
@@ -2605,22 +2601,12 @@ pairs matching `launch_arcjet` / `launch_arcjet_sync`:
 | `launch_arcjet_sync()` | `guard_sync(...)` | `flush_sync()` |
 
 Registration accepts either and does not record which, so calling the wrong one
-is not something a type checker can catch. It fails open and reports `AJ3007` on
-the registered client's logger.
+returns an error denial and reports `AJ3007` on the registered client's logger.
 
 #### What happens with nothing registered
 
-`guard()` and `guard_sync()` return a fail-open `ALLOW` carrying an error
-result, so a caller that inspects the decision can see that no policy ran. They
-do not raise.
-
-```python
-decision = await guard([limit(key=user_id)], label="refund")
-
-if decision.has_failed_open():
-    # No rule was evaluated. Treat this as "policy did not run", not as a pass.
-    ...
-```
+`guard()` and `guard_sync()` return `DENY` with reason `ERROR`. The error
+result identifies the missing registration.
 
 `capture()` drops the event silently, and the `flush()` variants return.
 Nothing is logged: the client that would have carried a logger is the thing
@@ -2636,9 +2622,8 @@ telemetry to a different key. Registering the client that is already registered
 is a silent no-op.
 
 `unregister_arcjet()` takes no argument and clears whatever is there. The cost
-is that anything calling it clears the application's client and every free call
-afterwards fails open, so **libraries should not call it** — they take a client
-explicitly. That is a convention, not something the SDK enforces.
+is that anything calling it clears the application's client and subsequent free Guard calls return an error denial. Libraries should take
+a client explicitly. That is a convention, not something the SDK enforces.
 
 The registration is a module-level global, so it is visible from every thread
 and every event loop. It is deliberately *not* a `contextvars.ContextVar`: a

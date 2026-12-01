@@ -344,11 +344,9 @@ class TestCaptureSync:
         guard.capture(action="refund.issued")
         guard.flush(TIMEOUT_MS)
 
-        # An empty rule list short-circuits before the transport, which is
-        # enough to show guard() is unaffected by the capture machinery. It
-        # fails open, so the conclusion is ALLOW with the error on the result.
+        # This capture-only transport cannot evaluate Guard requests.
         decision = guard.guard([], label="test")
-        assert decision.conclusion == "ALLOW"
+        assert decision.conclusion == "DENY"
 
 
 class TestCaptureAsync:

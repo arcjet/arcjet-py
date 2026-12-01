@@ -36,6 +36,8 @@ from arcjet._errors import ArcjetMisconfiguration
 from arcjet.guard import (
     ArcjetGuard,
     ArcjetGuardSync,
+    CustomEvaluateResult,
+    LocalCustomRule,
     ModerateContent,
     register_arcjet,
     server_input,
@@ -73,6 +75,16 @@ class _Recording:
             decision=pb.GuardDecision(
                 id="gdec_test",
                 conclusion=self.conclusion,
+                rule_results=[
+                    pb.GuardRuleResult(
+                        config_id=sub.config_id,
+                        input_id=sub.input_id,
+                        type=pb.GUARD_RULE_TYPE_TOKEN_BUCKET,
+                        token_bucket=pb.ResultTokenBucket(conclusion=self.conclusion),
+                    )
+                    for sub in request.rule_submissions
+                    if sub.rule.WhichOneof("rule") == "token_bucket"
+                ],
                 reason=(
                     pb.GUARD_REASON_INPUT_CONSTRAINT
                     if self.conclusion == pb.GUARD_CONCLUSION_DENY
@@ -2350,7 +2362,7 @@ def test_a_direct_arun_call_is_still_guarded() -> None:
 
 
 @pytest.mark.parametrize("on_guard_error", ["deny", "allow"])
-def test_an_unevaluated_policy_is_governed_by_on_guard_error(
+def test_transport_error_requires_explicit_override(
     on_guard_error: str,
 ) -> None:
     """The fail-closed default is the property this helper exists for."""
@@ -2375,13 +2387,13 @@ def test_an_unevaluated_policy_is_governed_by_on_guard_error(
         on_guard_error=cast(Any, on_guard_error),
     )
 
-    if on_guard_error == "deny":
+    if on_guard_error == "allow":
+        assert wrapped.invoke(cast(Any, {"value": "x"})) == "done"
+        assert ran == 1
+    else:
         with pytest.raises(ArcjetToolUnavailableError):
             wrapped.invoke(cast(Any, {"value": "x"}))
         assert ran == 0
-    else:
-        assert wrapped.invoke(cast(Any, {"value": "x"})) == "done"
-        assert ran == 1
 
 
 def test_arguments_a_resolver_cannot_read_are_an_unevaluated_policy() -> None:
@@ -3351,10 +3363,8 @@ def test_guard_tool_raises_unavailable_on_resolver_exception_under_default() -> 
     assert calls == 0
 
 
-def test_guard_tool_executes_tool_on_guard_exception_with_allow_error_handling() -> (
-    None
-):
-    """on_guard_error="allow" with a raising guard() executes the tool instead."""
+def test_guard_tool_honors_transport_override() -> None:
+    """The adapter honors the explicit availability override."""
 
     calls = 0
 
@@ -3384,9 +3394,30 @@ def test_guard_tool_executes_tool_on_guard_exception_with_allow_error_handling()
         on_guard_error="allow",
     )
 
-    result = wrapped.invoke(cast(Any, {"value": "test"}))
-    assert result == "test"
+    assert wrapped.invoke(cast(Any, {"value": "test"})) == "test"
     assert calls == 1
+
+
+def test_transport_override_preserves_a_live_local_denial() -> None:
+    class DenyRule(LocalCustomRule[dict[str, str], dict[str, str], dict[str, str]]):
+        def evaluate(
+            self, config: dict[str, str], input: dict[str, str]
+        ) -> CustomEvaluateResult:
+            return CustomEvaluateResult(conclusion="DENY")
+
+    class FailingTransport(_Transport):
+        def guard(self, request: pb.GuardRequest, **_kwargs: Any) -> pb.GuardResponse:
+            raise RuntimeError("transport down")
+
+    wrapped = guard_tool(
+        guard=_guard(FailingTransport()),
+        tool=_echo("guarded"),
+        action="tool.execute",
+        rules=[DenyRule(config={})(data={})],
+        on_guard_error="allow",
+    )
+    with pytest.raises(ArcjetToolUnavailableError):
+        wrapped.invoke(cast(Any, {"value": "x"}))
 
 
 def test_guard_tool_executes_tool_on_resolver_exception_with_allow_error_handling() -> (
@@ -3946,7 +3977,7 @@ def test_denial_emits_denied_capture_and_reaches_handle_tool_error() -> None:
 # --- the missing third on_guard_error="allow" variant ---------------------
 
 
-def test_failed_open_with_allow_executes_tool() -> None:
+def test_required_check_error_can_be_overridden() -> None:
     calls = 0
 
     def fn(value: str) -> str:
