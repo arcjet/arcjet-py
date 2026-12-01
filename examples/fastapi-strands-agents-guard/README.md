@@ -49,13 +49,13 @@ ARCJET_VERIFY_LIVE=1 ARCJET_KEY=ajkey_... uv run python verify.py
 Sends a message to a Strands Agents agent that calls one authored tool
 (`send_email`) and can also call an unwrapped tool (`lookup_account`). The
 route is protected by Arcjet request rules (`protect()` is fail-open — check
-deny / `is_error()`, the request-path equivalent of `has_failed_open()`).
-Inbound user text is screened with the core `guard()` call before
-`invoke_async` (fail-open — check DENY / `has_failed_open()`). There is no
-`guard_inbound` helper and no inbound hook on the Strands bus. The authored
-tool is authorized by `guard_tool`. The unwrapped tool is gated on
-`BeforeToolCallEvent` with `cancel_tool` (a JSON `ArcjetDenialResult` string,
-or `True`). `AfterToolCallEvent` is capture-only (`strands.phase: after`).
+deny / `is_error()`). Inbound user text is screened with the core `guard()`
+call before `invoke_async` (fail-closed — an unevaluated policy is a DENY with
+reason `ERROR`). There is no `guard_inbound` helper and no inbound hook on the
+Strands bus. The authored tool is authorized by `guard_tool`. The unwrapped
+tool is gated on `BeforeToolCallEvent` with `cancel_tool` (a JSON
+`ArcjetDenialResult` string, or `True`). `AfterToolCallEvent` is capture-only
+(`strands.phase: after`).
 
 Requires `message` and `session_id` in the JSON body. `session_id` must be a
 printable ASCII id the **app already minted** (at most 256 bytes) — it is the
@@ -97,9 +97,9 @@ an email address in `message` — the agent does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to start `invoke_async` anyway.
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`.
 
 A tool-path deny does not become an HTTP 403. `guard_tool` returns a plain
 `ArcjetDenialResult` dict so the handler does not run; the model sees the

@@ -499,7 +499,7 @@ async def scenario_inbound_route_unavailable() -> None:
         os.environ.setdefault("OPENAI_API_KEY", "sk-verify")
         import main as app_module
 
-        stub = _InboundRouteGuard(_failed_open())
+        stub = _InboundRouteGuard(_deny(reason="ERROR"))
         original_guard = app_module.guard_client
         original_aj = app_module.aj
         app_module.guard_client = stub  # type: ignore[assignment]

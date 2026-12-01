@@ -13,7 +13,7 @@ is no PreToolUse, no `guard_tool`, and no `guard_inbound`. Do not import
 — not the Claude Agent SDK page
 [`/guards/claude-agent-sdk-py/`](https://docs.arcjet.com/guards/claude-agent-sdk-py/).
 
-This example pins `arcjet[claude-managed-agents]==1.6.0` from PyPI,
+This example pins `arcjet[claude-managed-agents]==1.7.0` from PyPI,
 the release that ships the Claude Managed Agents adapter.
 The extra pulls `anthropic>=0.92.0,<2`. No chromadb. The runner path is
 async (`launch_arcjet`, not `launch_arcjet_sync`).
@@ -50,20 +50,18 @@ ARCJET_VERIFY_LIVE=1 ARCJET_KEY=ajkey_... uv run python verify.py
 
 ## `POST /chat`
 
-Sends a message to a Claude Managed Agents session that calls one custom
-tool (`send_email`). The route is protected by Arcjet request rules
-(`protect()` is fail-open — check deny / `is_error()`, the request-path
-equivalent of Guard's `has_failed_open()`). Inbound user text is screened
-with the core `guard()` call before the session starts (fail-open — check
-DENY / `has_failed_open()`) and again by `guard_events` wrapping
-`sessions.events.send` so `user.message` is gated **before** the original
-send. The event stream is opened first — Anthropic only delivers events
-emitted after the connection is up — then `user.message` and
-`user.custom_tool_result` are sent on that connection. The custom tool is
-authorized by `guard_custom_tool` on `agent.custom_tool_use`. There is no
-`guard_inbound` helper. A session that hits the tool-round cap
-(`ANTHROPIC_MAX_TOOL_ROUNDS`, default 8) or ends without `end_turn` is
-stopped with `user.interrupt`.
+Sends a message to a Claude Managed Agents session that calls one custom tool
+(`send_email`). The route is protected by Arcjet request rules (`protect()` is
+fail-open — check deny / `is_error()`). Inbound user text is screened with the
+core `guard()` call before the session starts (fail-closed — an unevaluated
+policy is a DENY with reason `ERROR`) and again by `guard_events` wrapping
+`sessions.events.send` so `user.message` is gated **before** the original send.
+The event stream is opened first — Anthropic only delivers events emitted after
+the connection is up — then `user.message` and `user.custom_tool_result` are
+sent on that connection. The custom tool is authorized by `guard_custom_tool`
+on `agent.custom_tool_use`. There is no `guard_inbound` helper. A session that
+hits the tool-round cap (`ANTHROPIC_MAX_TOOL_ROUNDS`, default 8) or ends
+without `end_turn` is stopped with `user.interrupt`.
 
 Default `permission_policy: always_allow` **cannot** gate Anthropic-cloud
 bash / read / write, and `web_search` / `web_fetch` always run on
@@ -108,11 +106,11 @@ an email address in `message` — the session does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to create a session anyway. `guard_events` is
-the adapter inbound path for the same prompt once `sessions.events.send` is
-called (`user.message` / `initial_events`).
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`. `guard_events` is the adapter inbound path
+for the same prompt once `sessions.events.send` is called (`user.message` /
+`initial_events`).
 
 A tool-path deny does not become an HTTP 403. `guard_custom_tool` does not
 run the tool; it sends a real `user.custom_tool_result` with `is_error: true`

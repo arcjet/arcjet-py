@@ -230,10 +230,10 @@ async def run_refund(
             workflow="refund",
         ),
     )
+    if inbound.conclusion == "DENY" and inbound.reason == "ERROR":
+        return {"status": "unavailable", "phase": "inbound"}
     if inbound.conclusion == "DENY":
         return {"status": "denied", "phase": "inbound", "reason": inbound.reason}
-    if inbound.has_failed_open():
-        return {"status": "unavailable", "phase": "inbound"}
 
     plugin = guard_plugin(
         guard=guard,

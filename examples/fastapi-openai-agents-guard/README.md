@@ -53,12 +53,12 @@ ARCJET_VERIFY_LIVE=1 ARCJET_KEY=ajkey_... uv run python verify.py
 ## `POST /chat`
 
 Sends a message to an OpenAI Agents agent that calls one authored tool
-(`send_email`). The route is protected by Arcjet request rules (`protect()`
-is fail-open — check deny / `is_error()`, the request-path equivalent of
-`has_failed_open()`). Inbound user text is screened with the core `guard()`
-call before `Runner.run` (fail-open — check DENY / `has_failed_open()`).
-There is no `guard_inbound` helper. SDK `input_guardrails` on the `Agent`
-are not Arcjet. The authored tool is authorized by `guard_tool`.
+(`send_email`). The route is protected by Arcjet request rules (`protect()` is
+fail-open — check deny / `is_error()`). Inbound user text is screened with the
+core `guard()` call before `Runner.run` (fail-closed — an unevaluated policy is
+a DENY with reason `ERROR`). There is no `guard_inbound` helper. SDK
+`input_guardrails` on the `Agent` are not Arcjet. The authored tool is
+authorized by `guard_tool`.
 
 Requires `message` and `session_id` in the JSON body. `session_id` must be a
 printable ASCII id the **app already minted** (at most 256 bytes) — it is the
@@ -100,9 +100,9 @@ an email address in `message` — the agent does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to start `Runner.run` anyway.
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`.
 
 A tool-path deny does not become an HTTP 403. `guard_tool` prepends a
 `ToolInputGuardrail` that `reject_content`s a JSON `ArcjetDenialResult` so

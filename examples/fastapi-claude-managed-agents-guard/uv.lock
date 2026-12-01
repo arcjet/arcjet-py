@@ -79,16 +79,16 @@ wheels = [
 
 [[package]]
 name = "arcjet"
-version = "1.6.0"
+version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "connect-python" },
     { name = "pyqwest" },
     { name = "wasmtime" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/00/dd/67e0da64d9cb004075dee20744f317c74e9e2206b0559d0e3030eea36f57/arcjet-1.6.0.tar.gz", hash = "sha256:64a85fab736222aca0e16b66c65b34c93d8848a74fce7fe7de8f42ed1fea51e2", size = 1135326, upload-time = "2026-11-16T23:11:09.601Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/c8/8aa1cbdac808ffd492c876a0227813e4e16be99cd40de925291473985d97/arcjet-1.7.0.tar.gz", hash = "sha256:7ab1f3bb54a52f122964bf6b260a15dc9dd0421e303c887c6def946c59eb4253", size = 1162807, upload-time = "2026-12-01T19:17:29.81Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/f7/c1663c90d823b0d7ea8ab867c9fd40df879a16c94cc448bc251c604ed037/arcjet-1.6.0-py3-none-any.whl", hash = "sha256:8176dc214b286fc1cf6dfea9ec60d649dae15efb5ab1b9d678236e6f92cce18b", size = 1156702, upload-time = "2026-11-16T23:11:08.102Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/fb/b2e3c8f496a5218e6a5cbc8099d36d08030962c72eb7bf900600b647b486/arcjet-1.7.0-py3-none-any.whl", hash = "sha256:c2995a7c2d5c6301dacd39ad3de9a022af9f47724ec38a08b3d06de551731a4e", size = 1184781, upload-time = "2026-12-01T19:17:28.194Z" },
 ]
 
 [package.optional-dependencies]
@@ -101,7 +101,7 @@ sensitive-info-rampart = [
 
 [[package]]
 name = "arcjet-sensitive-info-rampart"
-version = "1.6.0"
+version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "arcjet" },
@@ -111,9 +111,9 @@ dependencies = [
     { name = "onnxruntime", version = "1.28.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "tokenizers" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bb/26/9442de8101fe50b848d0f84480456645fba14ec898883f034c0ecab5bbcd/arcjet_sensitive_info_rampart-1.6.0.tar.gz", hash = "sha256:9a2630df8cdee25defcd752af8d00594a5b6bab7c238754aeba481caa9d62bf1", size = 11821231, upload-time = "2026-11-16T23:11:14.461Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/17/94/b6a174998d9013220dd491da2ba22045ee48b6e7a9884767cce84a4cf75e/arcjet_sensitive_info_rampart-1.7.0.tar.gz", hash = "sha256:d65ba848dbe175f488ef76c08ee315ae0ac3b0fd2224e7f05f96b020e1bda615", size = 11824271, upload-time = "2026-12-01T19:17:34.302Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b3/0a/277f0c964a58cfa41a8b68c90aaa8f284f829b575a27196bcb6234636d2b/arcjet_sensitive_info_rampart-1.6.0-py3-none-any.whl", hash = "sha256:6240619144ebefe7bb0aa4d99a5569e1338678e7235229130265833f04b7a32b", size = 11822846, upload-time = "2026-11-16T23:11:11.567Z" },
+    { url = "https://files.pythonhosted.org/packages/18/b6/7106c80b9c8e5e69dfbbdcde81abaf765389c26fdf13d5056a49fbf4503e/arcjet_sensitive_info_rampart-1.7.0-py3-none-any.whl", hash = "sha256:4ab56164560c03bf92a081c1b0050e2a0a99744c063f31d33d5d23645d64ad71", size = 11825425, upload-time = "2026-12-01T19:17:32.126Z" },
 ]
 
 [[package]]
@@ -366,7 +366,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "arcjet", extras = ["claude-managed-agents", "sensitive-info-rampart"], specifier = "==1.6.0" },
+    { name = "arcjet", extras = ["claude-managed-agents", "sensitive-info-rampart"], specifier = "==1.7.0" },
     { name = "fastapi", extras = ["standard"], specifier = "==0.162.2" },
 ]
 

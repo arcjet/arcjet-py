@@ -49,8 +49,8 @@ ARCJET_VERIFY_LIVE=1 ARCJET_KEY=ajkey_... uv run python verify.py
 Sends a message to a Claude Agent SDK agent that calls one authored tool
 (`send_email`). The route is protected by Arcjet request rules (`protect()` is
 fail-open — check deny / `is_error()`). Inbound user text is screened with the
-core `guard()` call before `query()` (fail-open — check DENY /
-`has_failed_open()`) and again on `UserPromptSubmit` via
+core `guard()` call before `query()` (fail-closed — an unevaluated policy is a
+DENY with reason `ERROR`) and again on `UserPromptSubmit` via
 `guard_hooks(..., inbound=...)` (`{decision: "block"}`). The authored tool is
 authorized by `guard_tool`. Unwrapped built-ins / MCP are denied on
 `PreToolUse` with `permissionDecision: "deny"`. `PostToolUse` is capture-only
@@ -93,11 +93,11 @@ an email address in `message` — the agent does not start and the response is
 { "error": "denied by policy" }
 ```
 
-If inbound policy cannot be evaluated at all, `has_failed_open()` is `True` and
-the response is `503` with `{ "error": "policy unavailable" }`. Core `guard()`
-fails open; the route refuses to start `query()` anyway. `guard_hooks`
-`inbound=` is the adapter `UserPromptSubmit` path (`{decision: "block"}`) for
-the same prompt once the run starts.
+If inbound policy cannot be evaluated at all, core `guard()` returns a DENY
+with reason `ERROR` and the response is `503` with
+`{ "error": "policy unavailable" }`. `guard_hooks` `inbound=` is the adapter
+`UserPromptSubmit` path (`{decision: "block"}`) for the same prompt once the
+run starts.
 
 A tool-path deny does not become an HTTP 403. `guard_tool` returns the MCP tool
 result `{content:[{type:"text", text: <json ArcjetDenialResult>}], is_error: True}`
