@@ -11,9 +11,12 @@ Before, these calls returned an `ALLOW` for which `has_failed_open()` was
 `True`, so code that checked only `decision.conclusion == "DENY"` let the call
 through.
 
-Code that already denied when `has_failed_open()` was `True` keeps working: the
-decision's `conclusion` is now `"DENY"`. To see which check failed, read
-`decision.error_results()`; each entry has a `code` and a `message`.
+`has_failed_open()` is `True` only when `conclusion` is `"ALLOW"`, so it is now
+`False` for these failures. Code that blocks on
+`decision.conclusion == "DENY" or decision.has_failed_open()` needs no change.
+Code that blocks only on `has_failed_open()` must also block when `conclusion`
+is `"DENY"`. To see which check failed, read `decision.error_results()`; each
+entry has a `code` and a `message`.
 
 Tool and action wrappers already blocked by default and still do. Set
 `on_guard_error="allow"` on a wrapper to let an unavailable check through. A
