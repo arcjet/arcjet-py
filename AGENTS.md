@@ -254,6 +254,9 @@ keeping the existing API surface intact with internal changes.
   `[tool.ruff] exclude` and `[tool.ty.src] exclude`, and outside pyright's
   `include` and coverage's `--cov` target. `make check` and `make test` prove
   nothing about `examples/`; run an example's own project to verify it.
+  An SDK behaviour change must also sweep the examples' READMEs, comments and
+  route branches, and their `verify.py` scenarios, which build decisions by hand
+  (`_failed_open()`, `_deny()`) and keep passing in the old shape.
 
 ### Optional dependency extras
 
@@ -403,6 +406,11 @@ The `.protect()` method returns a `Decision` object with:
 - `decision.reason_v2` — Detailed reason for the decision
 - `decision.ip` — IP analysis helpers (`.is_vpn()`, `.is_hosting()`, etc.)
 - `decision.results` — Per-rule results
+
+Guard's `Decision` (`arcjet.guard`) is a different type with no `is_denied()`:
+test `decision.conclusion == "DENY"`. Since 1.7.0 a required check with no result
+is a `DENY` with reason `"ERROR"`, and `has_failed_open()` is `False` for it, since
+it is `True` only for an `ALLOW`.
 
 ## Known limitations
 
