@@ -33,8 +33,9 @@ before ``runner.run_async``.
 This is not the JS adapter ``@arcjet/guard/google-adk/v2`` (plugin only,
 no ``guardTool``).
 
-``protect()`` / the request path is fail-open — check
-:meth:`~arcjet.guard.Decision.has_failed_open`. These helpers are
+``protect()`` retains its HTTP availability behavior. Direct
+:func:`~arcjet.guard.guard` returns an error denial (``DENY`` with reason
+``ERROR``) for incomplete required checks. These helpers are
 fail-closed (default ``on_guard_error="deny"``).
 
 See https://docs.arcjet.com/guards/google-adk-py/

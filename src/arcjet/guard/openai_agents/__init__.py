@@ -18,8 +18,9 @@ Two names:
 
 There is no inbound helper and no approval helper. Screen user text with
 the core :func:`~arcjet.guard.guard` / :func:`~arcjet.guard.guard_sync`
-call before ``Runner.run``. ``protect()`` / the request path is fail-open —
-check :meth:`~arcjet.guard.Decision.has_failed_open`. ``needs_approval`` is
+call before ``Runner.run``; it returns an error denial (``DENY`` with reason
+``ERROR``) for incomplete required checks. ``protect()`` retains its HTTP
+availability behavior. ``needs_approval`` is
 HITL, not a policy gate. ``pre_approval_tool_input_guardrails=True`` is an
 application opt-in only; this module does not set it.
 

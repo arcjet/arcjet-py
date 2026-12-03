@@ -35,8 +35,9 @@ There is no ``guard_inbound`` helper and no ``guard_can_use_tool``.
 ``can_use_tool`` is ask-only HITL, not a policy gate.
 ``permissionDecision: "ask"`` is HITL, not deny.
 
-``protect()`` / the request path is fail-open — check
-:meth:`~arcjet.guard.Decision.has_failed_open`. These helpers are
+``protect()`` retains its HTTP availability behavior. Direct
+:func:`~arcjet.guard.guard` returns an error denial (``DENY`` with reason
+``ERROR``) for incomplete required checks. These helpers are
 fail-closed (default ``on_guard_error="deny"``).
 
 See https://docs.arcjet.com/guards/claude-agent-sdk-py/

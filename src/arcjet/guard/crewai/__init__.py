@@ -1,6 +1,8 @@
 """Optional CrewAI tool-call integration.
 
-Install ``arcjet[crewai]`` to use this module. Core Guard clients do not
+There is no ``arcjet[crewai]`` extra: install ``crewai>=1.15.3,<2`` yourself.
+Importing this module does not need CrewAI; :func:`register_arcjet_hooks`
+and :func:`guard_tool` check the floor when called. Core Guard clients do not
 import CrewAI, and this package does not import :mod:`arcjet.guard.langchain`.
 
 Two surfaces, matching the JS Eve-pattern split (authored wrap vs

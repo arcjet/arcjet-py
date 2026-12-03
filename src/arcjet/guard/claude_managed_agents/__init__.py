@@ -36,8 +36,9 @@ is the client; customer-side Guard is on custom tools and MCP servers
 **they** host. HITL ``always_ask`` / ``user.tool_confirmation`` is not
 policy.
 
-``protect()`` / the request path is fail-open — check
-:meth:`~arcjet.guard.Decision.has_failed_open`. These helpers are
+``protect()`` retains its HTTP availability behavior. Direct
+:func:`~arcjet.guard.guard` returns an error denial (``DENY`` with reason
+``ERROR``) for incomplete required checks. These helpers are
 fail-closed (default ``on_guard_error="deny"``).
 
 See https://docs.arcjet.com/guards/claude-managed-agents/
