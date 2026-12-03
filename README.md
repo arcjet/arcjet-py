@@ -1060,11 +1060,11 @@ async def handle_tool_call(user_id: str, message: str):
         ],
     )
 
+    if decision.conclusion == "DENY" and decision.reason == "ERROR":
+        raise RuntimeError("Guard unavailable; refusing to run the tool")
+
     if decision.conclusion == "DENY":
         raise RuntimeError(f"Blocked: {decision.reason}")
-
-    if decision.has_failed_open():
-        raise RuntimeError("Guard unavailable; refusing to run the tool")
 
     # Allowed by a fully evaluated policy; safe to proceed.
 ```
@@ -2167,11 +2167,11 @@ def handle_tool_call(user_id: str):
         rules=[user_limit(key=user_id)],
     )
 
+    if decision.conclusion == "DENY" and decision.reason == "ERROR":
+        raise RuntimeError("Guard unavailable; refusing to run the tool")
+
     if decision.conclusion == "DENY":
         raise RuntimeError("Rate limited")
-
-    if decision.has_failed_open():
-        raise RuntimeError("Guard unavailable; refusing to run the tool")
 ```
 
 ### Rate limiting
