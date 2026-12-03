@@ -98,11 +98,12 @@ uv run pyright                      # Pyright type checker
 
 Pyright is gating: it exits non-zero and fails `just check`.
 
-`ty` is **not** gating — it exits 0 even when it reports diagnostics, so
-`just check` passes regardless and the diagnostic *count* is the only signal.
-The baseline is exactly one pre-existing diagnostic, an
-`unused-type-ignore-comment` at `src/arcjet/_analyze/_imports.py:36`. Compare
-against that number; "Found 1 diagnostic" means you added nothing.
+`ty` exits non-zero on an error, which fails `just check`, but exits 0 on
+warnings, so a new warning passes the gate. The baseline is exactly one
+warning, an `unused-type-ignore-comment` at
+`src/arcjet/_analyze/_imports.py:36`. Read the warnings themselves, not only
+the count: "Found 1 diagnostic" can hide a new warning that replaced the
+baseline one.
 
 Some test files are excluded from type checking (see `[tool.pyright]` and
 `[tool.ty.src]` in `pyproject.toml`).

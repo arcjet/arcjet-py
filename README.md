@@ -1663,9 +1663,10 @@ await Runner.run(agent, user_text, context=app_context)
 #### Screen inbound before `Runner.run`
 
 SDK `input_guardrails` on the `Agent` are not Arcjet. Screen user text with
-core `guard()` / `guard_sync()` before `Runner.run`. `protect()` and the
-request path are fail-open — the caller must check `has_failed_open()`. A
-checkpoint on a tool still defaults to `on_guard_error="deny"`.
+core `guard()` / `guard_sync()` before `Runner.run`. `protect()` retains
+its HTTP availability behavior. Direct `guard()` returns an error denial
+for incomplete required checks. A checkpoint on a tool still defaults to
+`on_guard_error="deny"`.
 
 #### `needs_approval` is not a policy gate
 
@@ -1756,7 +1757,8 @@ tools are skipped.
 There is no `guard_inbound` helper. Put prompt-injection and other inbound
 rules on `guard_hooks(..., inbound=...)`. A deny is `{"decision": "block"}`.
 `protect()` retains its HTTP availability behavior. Direct `guard()` returns
-an error denial for incomplete required checks. These helpers default to `on_guard_error="deny"`.
+an error denial for incomplete required checks. These helpers default to
+`on_guard_error="deny"`.
 
 #### Screen an authored tool's result
 
@@ -1925,9 +1927,9 @@ Anthropic-cloud bash / read / write run before any customer hook.
 `web_search` / `web_fetch` always run on Anthropic. MCP: Anthropic is
 the client; customer-side Guard is on custom tools and MCP servers
 **they** host. HITL `always_ask` / `user.tool_confirmation` is not
-policy. `protect()` retains its HTTP availability behavior. Direct `guard()` returns
-an error denial for incomplete required checks. These helpers default to
-`on_guard_error="deny"`.
+policy. `protect()` retains its HTTP availability behavior. Direct
+`guard()` returns an error denial for incomplete required checks. These
+helpers default to `on_guard_error="deny"`.
 
 `claude_managed_agents_context` reads a caller-owned `correlation_id` /
 `session_id`, then `arcjet_sequence()`. It never mints. It never reads
@@ -2016,9 +2018,10 @@ hook path.
 There is no `guard_inbound` helper and no dedicated prompt hook on the
 Strands hooks bus (`MessageAddedEvent` is observe-only;
 `BeforeInvocationEvent.cancel` aborts the whole run). Screen user text
-with core `guard()` / `guard_sync()` before `agent()`. `protect()` and
-the request path are fail-open — the caller must check
-`has_failed_open()`. These helpers default to `on_guard_error="deny"`.
+with core `guard()` / `guard_sync()` before `agent()`. `protect()`
+retains its HTTP availability behavior. Direct `guard()` returns an
+error denial for incomplete required checks. These helpers default to
+`on_guard_error="deny"`.
 
 #### `event.interrupt()` is not a policy gate
 
@@ -2129,10 +2132,11 @@ policy gate.
 
 #### Screen inbound before `runner.run_async`
 
-There is no `guard_inbound` helper. Screen user text with core
-`guard()` / `guard_sync()` before `runner.run_async`. `protect()` and
-the request path are fail-open — the caller must check
-`has_failed_open()`. These helpers default to `on_guard_error="deny"`.
+There is no `guard_inbound` helper. Screen user text with core `guard()`
+/ `guard_sync()` before `runner.run_async`. `protect()` retains its HTTP
+availability behavior. Direct `guard()` returns an error denial for
+incomplete required checks. These helpers default to
+`on_guard_error="deny"`.
 
 #### Human approval is not a policy gate
 
