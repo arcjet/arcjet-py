@@ -33,8 +33,9 @@ prompt hook on this bus — screen user text with core
 :func:`~arcjet.guard.guard` / :func:`~arcjet.guard.guard_sync` before
 ``agent()``.
 
-``protect()`` / the request path is fail-open — check
-:meth:`~arcjet.guard.Decision.has_failed_open`. These helpers are
+``protect()`` retains its HTTP availability behavior. Direct
+:func:`~arcjet.guard.guard` returns an error denial (``DENY`` with reason
+``ERROR``) for incomplete required checks. These helpers are
 fail-closed (default ``on_guard_error="deny"``).
 
 See https://docs.arcjet.com/guards/strands-agents-py/

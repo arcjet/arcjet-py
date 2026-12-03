@@ -96,10 +96,10 @@ uv run ty check                     # ty type checker
 uv run pyright                      # Pyright type checker
 ```
 
-Pyright is gating: it exits non-zero and fails `make check`.
+Pyright is gating: it exits non-zero and fails `just check`.
 
 `ty` is **not** gating — it exits 0 even when it reports diagnostics, so
-`make check` passes regardless and the diagnostic *count* is the only signal.
+`just check` passes regardless and the diagnostic *count* is the only signal.
 The baseline is exactly one pre-existing diagnostic, an
 `unused-type-ignore-comment` at `src/arcjet/_analyze/_imports.py:36`. Compare
 against that number; "Found 1 diagnostic" means you added nothing.
@@ -144,103 +144,27 @@ keeping the existing API surface intact with internal changes.
   `_middleware.py` needs the full `langchain` package and LangGraph, so
   `__init__.py` resolves its two names lazily rather than importing it. See the
   package docstring for the correlation-ID resolution contract.
-- `src/arcjet/guard/crewai/` — Optional CrewAI integration (`arcjet[crewai]`).
-  Independent of LangChain: it must not import `arcjet.guard.langchain`.
-  `register_arcjet_hooks` is the invoke-wide PRE_TOOL_CALL gate (deny via
-  `HookAborted` only; CrewAI swallows every other exception, so an Arcjet
-  error raised from a hook *runs* the tool). `guard_tool` wraps a standalone
-  `BaseTool` you call yourself and is the only path that raises
-  `ArcjetDeniedError` / `ArcjetUnavailableError`. POST_TOOL_CALL is not
-  registered: it fires on blocked calls and receives a different context
-  object, so PRE→POST state is unmatchable once a tool runs a nested crew.
-  Two invariants the tests pin, both fail-open if broken: only the wrapped
-  *copy* carries the `_arcjet_guarded` brand (branding the original makes the
-  hook skip an unguarded tool), and re-entrancy is tracked per tool instance
-  (a global flag skips a guarded tool called from inside another one).
-- `src/arcjet/guard/openai_agents/` — Optional OpenAI Agents integration
-  (`arcjet[openai-agents]`, peer `openai-agents>=0.19.0,<1`). Independent of
-  LangChain and CrewAI: it must not import either. `guard_tool` prepends a
-  `ToolInputGuardrail` onto an authored `FunctionTool` so invoke never runs
-  on DENY; the deny is `reject_content` of a JSON `ArcjetDenialResult`, not
-  `raise_exception` and not an Arcjet error raised from `on_invoke_tool`
-  (the SDK `default_tool_error_function` would swallow that into a generic
-  string). `openai_agents_context` reads a caller-owned id and never mints,
-  never reads `trace_id`, and never constructs a session. `needs_approval`
-  is HITL and is not wrapped. Already-branded tools are skipped.
-- `src/arcjet/guard/claude_agent_sdk/` — Optional Claude Agent SDK
-  integration (`arcjet[claude-agent-sdk]`, peer `claude-agent-sdk>=0.2.127,<1`).
-  Independent of LangChain, CrewAI, and OpenAI Agents: it must not import
-  any of them. `guard_tool` wraps an authored `@tool` / `SdkMcpTool`
-  `.handler`; on DENY it returns
-  `{content: [{type: text, text: json.dumps(ArcjetDenialResult)}], is_error: True}`
-  and does not throw (the SDK swallows into `str(e)`) and does not set
-  `structuredContent` (`create_sdk_mcp_server` drops it).   `guard_hooks`
-  denies unwrapped built-ins / MCP on `PreToolUse`
-  (`permissionDecision: "deny"`), captures on `PostToolUse`
-  (`claude.phase: after`; `exclude` does not skip it), and screens inbound
-  on `UserPromptSubmit` (`{decision: "block"}` via `inbound=` — there is
-  no `guard_inbound`). Tool-hook `rules` / `actor` / `inputs` / `metadata`
-  receive `tool_input` plus `tool_name`. `actor=` / `inputs=` do not
-  register a tool hook by themselves; pass `tools=True` for the default
-  `{tool_name}.invoked` gate. Wrap-time `session_id=` / `correlation_id=`
-  must be a UUID. Wrapped tools are excluded from PreToolUse by the
-  `mcp__{server}__{name}` name. `claude_agent_context` reads a caller-owned
-  UUID `session_id` and never mints, never reads `trace_id`.   `can_use_tool`
-  is HITL and is not wrapped. Already-branded tools are skipped.
-- `src/arcjet/guard/claude_managed_agents/` — Optional Claude Managed
-  Agents integration (`arcjet[claude-managed-agents]`, peer
-  `anthropic>=0.92.0,<2`). Hosted REST+SSE, beta
-  `managed-agents-2026-04-01`. Independent of LangChain, CrewAI, OpenAI
-  Agents, and the Claude Agent SDK: it must not import any of them.
-  There is no PreToolUse. `guard_custom_tool` runs Guard before the app
-  executes on `agent.custom_tool_use`; on DENY it does not run the tool
-  and sends `user.custom_tool_result` (`is_error` is on that schema).
-  `tool=` wraps Python `@beta_tool` `.call` (not JS `.run`). A worker
-  deny raises `ToolError` so `SessionToolRunner` posts `is_error=True`.
-  `guard_events` is always async and gates `user.message` /
-  `initial_events` before `sessions.events.send`.
-  `claude_managed_agents_context` reads a caller-owned id and never
-  mints, never reads Anthropic session/event `id`, never reads
-  `trace_id`. Default `always_allow` cannot be gated.
-  `web_search` / `web_fetch` always run on Anthropic. Do not export
-  `guard_tool`, `guard_hooks`, or `guard_inbound`.
-- `src/arcjet/guard/strands_agents/` — Optional Strands Agents
-  integration (`arcjet[strands-agents]`, peer `strands-agents>=1.11.0,<2`).
-  Independent of LangChain, CrewAI, OpenAI Agents, the Claude Agent
-  SDK, and Claude Managed Agents: it must not import any of them.
-  `guard_tool` wraps an authored `@tool` / `DecoratedFunctionTool.stream`;
-  on DENY it yields an error-status tool result whose text is the JSON
-  `ArcjetDenialResult` and does not throw (the SDK swallows into
-  `Error: {Type} - {message}`). `stream` is the wrap point so
-  caller-owned `invocation_state` is visible; tool kwargs are never a
-  correlation source. `guard_hooks` denies unwrapped MCP / vended /
-  built-ins on `BeforeToolCallEvent` (`cancel_tool` = JSON
-  `ArcjetDenialResult`). `BeforeToolsEvent.cancel` is not set: official
-  docs say a batch cancel skips per-tool `BeforeToolCallEvent` hooks
-  (the same choice as the JS adapter). `AfterToolCallEvent` is
-  capture-only (`strands.phase: after`); a cancel or exception is not
-  recorded as `success`. Wrapped tools are brand-skipped on the before
-  path. `strands_agent_context` reads a caller-owned `correlationId` /
-  `sessionId` / `requestId` from `invocation_state` and never mints,
-  never reads `trace_id`, never reads `agent.id` / SessionManager
-  auto-ids. `event.interrupt()` is HITL and is not wrapped. There is no
-  `guard_inbound`. Already-branded tools are skipped.
-- `src/arcjet/guard/google_adk/` — Optional Google ADK integration
-  (`arcjet[google-adk]`, peer `google-adk>=2.0.0,<3`). Independent of
-  LangChain, CrewAI, OpenAI Agents, the Claude Agent SDK, Claude
-  Managed Agents, and Strands Agents: it must not import any of them.
-  `guard_tool` is an `LlmAgent.before_tool_callback`, not a
-  `FunctionTool` wrap. On DENY it returns a skip dict with
-  `arcjetDenied`; `None` allows the tool. Never `{}` (falsy in ADK's
-  callback chain, so the tool would run). `guard_plugin` is a Runner
-  `BasePlugin` — put it first; do not also attach `guard_tool` to the
-  same tools. `google_adk_context` reads a caller-owned id and never
-  mints, never reads `trace_id`, never reads an ADK-generated
-  `invocation_id`, never reads `toolContext.sessionId` / `session.id`.
-  `request_confirmation` / `require_confirmation` are HITL and are not
-  wrapped. Actor and inputs are day-one: omit them and remote rules
-  never fire; a resolver throw fail-closes. This is not JS
-  `@arcjet/guard/google-adk/v2`.
+- Guard adapters for other agent frameworks, one package each. No adapter
+  imports another; import isolation is under "Optional dependency extras".
+  Each package's `__init__.py` docstring states its contract (deny shape,
+  correlation sources, what it never wraps), with detail in its private
+  modules. Read it before changing the adapter.
+  - `src/arcjet/guard/crewai/` — CrewAI. There is no `crewai` extra; the
+    module imports CrewAI lazily and enforces `>=1.15.3` in `_import.py`.
+    Two invariants the tests pin, both fail-open if broken: only the wrapped
+    *copy* carries the `_arcjet_guarded` brand (branding the original makes
+    the hook skip an unguarded tool), and re-entrancy is tracked per tool
+    instance (a global flag skips a guarded tool called from inside another
+    one).
+  - `src/arcjet/guard/openai_agents/` — OpenAI Agents (`arcjet[openai-agents]`).
+  - `src/arcjet/guard/claude_agent_sdk/` — Claude Agent SDK
+    (`arcjet[claude-agent-sdk]`).
+  - `src/arcjet/guard/claude_managed_agents/` — Claude Managed Agents
+    (`arcjet[claude-managed-agents]`), not the Claude Agent SDK. Do not export
+    `guard_tool`, `guard_hooks`, or `guard_inbound`.
+  - `src/arcjet/guard/strands_agents/` — Strands Agents (`arcjet[strands-agents]`).
+  - `src/arcjet/guard/google_adk/` — Google ADK (`arcjet[google-adk]`). Not
+    JS `@arcjet/guard/google-adk/v2`.
 - `src/arcjet/_analyze/` — WASM component integration with typed Python bindings.
   See `docs/WITGEN.md` for binding generation and
   `docs/WASMTIME.md` for wasmtime-py details.
@@ -252,7 +176,7 @@ keeping the existing API surface intact with internal changes.
 - `examples/` — Standalone runnable examples, each with its own
   `pyproject.toml` and lockfile. **Excluded from every root gate**: named in
   `[tool.ruff] exclude` and `[tool.ty.src] exclude`, and outside pyright's
-  `include` and coverage's `--cov` target. `make check` and `make test` prove
+  `include` and coverage's `--cov` target. `just check` and `just test` prove
   nothing about `examples/`; run an example's own project to verify it.
   An SDK behaviour change must also sweep the examples' READMEs, comments and
   route branches, and their `verify.py` scenarios, which build decisions by hand
