@@ -142,6 +142,16 @@ def test_generated_signed_bot_ids_are_deferred(bot_id: str) -> None:
     )
 
 
+@pytest.mark.parametrize("header", ["Poppy-Session", "poppy-session"])
+def test_personal_agent_sessions_are_deferred(header: str) -> None:
+    # No Signature-Input: the session is the only identity claim.
+    ctx = RequestContext(headers={header: "a.b.c", "Poppy-Version": "1.0"})
+    muse = detect_bot(mode=Mode.LIVE, allow=["META_MUSE"])
+    unrelated = detect_bot(mode=Mode.LIVE, allow=[BotCategory.PREVIEW])
+    assert _should_defer_signed_bot_rules(ctx, (muse,))
+    assert not _should_defer_signed_bot_rules(ctx, (unrelated,))
+
+
 def test_unrelated_and_unsigned_bot_rules_still_evaluate_locally() -> None:
     signed = detect_bot(mode=Mode.LIVE, allow=["CHATGPT_AGENT"])
     assert BotCategory.PREVIEW.value not in SIGNED_BOT_CATEGORIES
