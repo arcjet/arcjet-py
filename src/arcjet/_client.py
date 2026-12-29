@@ -57,7 +57,7 @@ from ._local import (
     evaluate_filter_locally,
     evaluate_sensitive_info_locally,
 )
-from ._logging import logger
+from ._logging import is_project_key, logger
 from ._metadata import (
     LocalWarning,
     Metadata,
@@ -131,6 +131,16 @@ def _report_client_ip(details: ClientIpDetails, state: _ClientIpWarningState) ->
             "client_ip_header": details.header,
         },
     )
+
+
+def _warn_if_project_key(key: str) -> None:
+    """Warn that the API rejects project keys for ``protect()``."""
+    if is_project_key(key):
+        logger.warning(
+            "Arcjet key is a project key (aj_prj_key_), so Arcjet will "
+            "reject protect() calls. Use an actor key (ajkey_) instead.",
+            extra={"event": "arcjet_project_key"},
+        )
 
 
 def _client_ip_details_for_client(
@@ -1862,6 +1872,7 @@ def arcjet(
     """
     if not key:
         raise ArcjetMisconfiguration("Arcjet key is required.")
+    _warn_if_project_key(key)
     try:
         validated_proxies, proxy_networks = _validate_proxy_config(proxies)
     except ValueError as exc:
@@ -2009,6 +2020,7 @@ def arcjet_sync(
     """
     if not key:
         raise ArcjetMisconfiguration("Arcjet key is required.")
+    _warn_if_project_key(key)
     try:
         validated_proxies, proxy_networks = _validate_proxy_config(proxies)
     except ValueError as exc:

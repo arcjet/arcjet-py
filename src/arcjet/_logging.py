@@ -36,3 +36,8 @@ if not logger.handlers:
 
 # Set level from environment so users can opt-in via ARCJET_LOG_LEVEL
 logger.setLevel(_env_log_level(logging.WARNING))
+
+
+def is_project_key(key: str) -> bool:
+    """Whether *key* is a project key, which only capture and telemetry accept."""
+    return key.strip().lower().startswith("aj_prj_key_")

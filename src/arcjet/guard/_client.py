@@ -23,7 +23,8 @@ from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
 from arcjet._errors import ArcjetError, ArcjetMisconfiguration
-from arcjet._logging import logger
+from arcjet._logging import is_project_key, logger
+from arcjet._logging import logger as _default_logger
 from arcjet._metadata import (
     LocalWarning,
     Metadata,
@@ -106,6 +107,22 @@ def _drain(diagnose: Diagnose) -> None:
     drain = getattr(diagnose, "drain", None)
     if callable(drain):
         drain()
+
+
+def _warn_project_key(logger: logging.Logger) -> None:
+    """Warn that the API rejects project keys for ``guard()``.
+
+    Not done when the client is created, because ``capture()`` accepts them.
+    """
+    try:
+        logger.warning(
+            "Arcjet key is a project key (aj_prj_key_), so Arcjet will reject "
+            "guard() calls. Use an actor key (ajkey_) instead.",
+            extra={"event": "arcjet_project_key"},
+        )
+    except Exception:
+        # A logging handler that raises must not break the guard call.
+        pass
 
 
 def _auth_headers(key: str) -> dict[str, str]:
@@ -490,6 +507,9 @@ class ArcjetGuard:
     # Where this client reports drops. Defaults to the shared coalescing
     # sink; `launch_arcjet(logger=...)` replaces it, and tests inject it.
     _diagnose: Diagnose = field(default=_default_diagnose, repr=False)
+    _logger: logging.Logger = field(default=_default_logger, repr=False)
+    # Set by the first guard() call that warned about a project key.
+    _warned_project_key: bool = field(default=False, repr=False, init=False)
     _remote_policy: AsyncRemotePolicyRuntime = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -633,6 +653,9 @@ class ArcjetGuard:
         Returns:
             A :class:`Decision` with conclusion, reason, and per-rule results.
         """
+        if not self._warned_project_key and is_project_key(self._key):
+            self._warned_project_key = True
+            _warn_project_key(self._logger)
         policy_eval_start = time.perf_counter()
         prepared = await self._remote_policy.prepare(label, inputs)
         sanitizes_inputs = prepared.sanitizes_inputs
@@ -732,6 +755,9 @@ class ArcjetGuardSync:
     # Where this client reports drops. Defaults to the shared coalescing
     # sink; `launch_arcjet(logger=...)` replaces it, and tests inject it.
     _diagnose: Diagnose = field(default=_default_diagnose, repr=False)
+    _logger: logging.Logger = field(default=_default_logger, repr=False)
+    # Set by the first guard() call that warned about a project key.
+    _warned_project_key: bool = field(default=False, repr=False, init=False)
     _remote_policy: SyncRemotePolicyRuntime = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -887,6 +913,9 @@ class ArcjetGuardSync:
         Returns:
             A :class:`Decision` with conclusion, reason, and per-rule results.
         """
+        if not self._warned_project_key and is_project_key(self._key):
+            self._warned_project_key = True
+            _warn_project_key(self._logger)
         policy_eval_start = time.perf_counter()
         prepared = self._remote_policy.prepare(label, inputs)
         sanitizes_inputs = prepared.sanitizes_inputs
@@ -982,8 +1011,9 @@ def launch_arcjet(
     """Create an async Arcjet Guard client.
 
     Args:
-        key: Your Arcjet site key. Required and must be passed explicitly —
-            Guard never reads ``ARCJET_KEY`` (or any other environment
+        key: Your Arcjet site key (``ajkey_``). A project key
+            (``aj_prj_key_``) works only for ``capture()``. Required and
+            must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
             variable) for credentials. This matches the JavaScript Guard
             SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
             is empty; Python does not.
@@ -1027,6 +1057,7 @@ def launch_arcjet(
             if logger is None
             else create_diagnose(logger=logger, coalesce_seconds=0)
         ),
+        _logger=_default_logger if logger is None else logger,
     )
 
 
@@ -1041,8 +1072,9 @@ def launch_arcjet_sync(
     """Create a sync Arcjet Guard client.
 
     Args:
-        key: Your Arcjet site key. Required and must be passed explicitly —
-            Guard never reads ``ARCJET_KEY`` (or any other environment
+        key: Your Arcjet site key (``ajkey_``). A project key
+            (``aj_prj_key_``) works only for ``capture()``. Required and
+            must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
             variable) for credentials. This matches the JavaScript Guard
             SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
             is empty; Python does not.
@@ -1086,4 +1118,5 @@ def launch_arcjet_sync(
             if logger is None
             else create_diagnose(logger=logger, coalesce_seconds=0)
         ),
+        _logger=_default_logger if logger is None else logger,
     )
