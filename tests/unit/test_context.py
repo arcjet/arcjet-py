@@ -149,6 +149,8 @@ def test_client_ip_details_joins_repeated_xff_lines():
 
 
 def test_client_ip_details_keeps_explicit_ipv4_mapped_ip():
+    # Deliberate: the application owns an explicit ip_src, so the SDK validates it
+    # but doesn't rewrite it. Applications should pass one consistent form.
     details = client_ip_details({}, ip_src="::ffff:8.8.8.8")
     assert details.ip is not None
     assert details.ip.startswith("::ffff:")
