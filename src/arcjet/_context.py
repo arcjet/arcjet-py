@@ -42,12 +42,13 @@ ProxyNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 class ClientIpProvenance(str, Enum):
     """Where Arcjet obtained a client IP address.
 
-    ``DIRECT`` and ``PLATFORM`` identify framework or hosting-platform data.
-    ``TRUSTED_PROXY`` means the direct peer and every later ``X-Forwarded-For``
-    hop matched configured ``proxies``. ``UNVERIFIED_HEADER`` means Arcjet used a
-    forwarding header without that trust signal. ``MANUAL`` is an explicit ``ip_src`` value, ``REQUEST`` is an
-    application-supplied request context, ``DEVELOPMENT`` is a development
-    override or loopback fallback, and ``NONE`` means no usable address exists.
+    ``DIRECT`` is the address that connected to the app. ``TRUSTED_PROXY`` means
+    the direct peer and every later ``X-Forwarded-For`` hop matched configured
+    ``proxies``. ``UNVERIFIED_HEADER`` means Arcjet used a forwarding header
+    without that trust signal. ``MANUAL`` is an explicit ``ip_src`` value,
+    ``REQUEST`` is an application-supplied request context, ``DEVELOPMENT`` is a
+    development override or loopback fallback, and ``NONE`` means no usable
+    address exists.
     """
 
     DIRECT = "direct"
@@ -68,7 +69,7 @@ class ClientIpDetails:
             was found.
         provenance: Where Arcjet obtained the address.
         verified: Whether the SDK tied the source to a direct request or a
-            configured platform/proxy. This does not certify the surrounding
+            configured proxy. This does not certify the surrounding
             network configuration.
         header: Lowercase header name when a header supplied the address.
 

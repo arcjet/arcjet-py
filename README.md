@@ -2768,6 +2768,9 @@ your app. Use narrow ranges: any host in them can set the client IP. Each proxy
 must append to or overwrite `X-Forwarded-For`, because Arcjet can't detect one
 that passes on a client's value.
 
+If a proxy or CDN connects from a public address that you didn't list, Arcjet uses
+the proxy's address, so all of its users share the same rate limits.
+
 The Python SDK doesn't detect hosting platforms, so configure `proxies` there too.
 
 ### Outbound HTTP proxy
