@@ -6,6 +6,9 @@ frameworks, and protobuf conversion utilities.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from arcjet._context import (
@@ -70,6 +73,85 @@ def test_client_ip_details_marks_configured_direct_proxy():
     assert details.ip == "8.8.8.8"
     assert details.provenance is ClientIpProvenance.TRUSTED_PROXY
     assert details.verified is True
+
+
+# A copy of the cases every Arcjet SDK must agree on. See its "source" field.
+_SHARED_CASES = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "client-ip-cases.json").read_text(
+        encoding="utf-8"
+    )
+)["cases"]
+
+
+def test_shared_client_ip_cases_loaded():
+    assert len(_SHARED_CASES) > 0
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "x-client-ip",
+        "do-connecting-ip",
+        "fastly-client-ip",
+        "true-client-ip",
+        "x-real-ip",
+        "x-cluster-client-ip",
+        "x-forwarded",
+        "forwarded-for",
+        "forwarded",
+        "x-appengine-user-ip",
+    ],
+)
+def test_client_ip_details_reads_other_headers_unverified(header):
+    scope = {
+        "type": "http",
+        "headers": [(header.encode(), b"8.8.8.8")],
+        "client": ("10.0.0.1", 1234),
+    }
+    assert client_ip_details(scope, proxies=["10.0.0.0/8"]) == ClientIpDetails(
+        "8.8.8.8", ClientIpProvenance.UNVERIFIED_HEADER, False, header
+    )
+
+
+@pytest.mark.parametrize("case", _SHARED_CASES, ids=lambda case: case["name"])
+def test_shared_client_ip_cases(case):
+    want = case["want"]
+    details = client_ip_details(
+        {
+            "type": "http",
+            "headers": [(k.encode(), v.encode()) for k, v in case["headers"].items()],
+            "client": (case["peer"], 1234) if case["peer"] else None,
+        },
+        proxies=case["proxies"],
+        environment="production",
+    )
+    assert details == ClientIpDetails(
+        want["ip"] or None,
+        ClientIpProvenance(want["provenance"]),
+        want["provenance"] in ("direct", "trusted-proxy"),
+        want.get("header"),
+    )
+
+
+def test_client_ip_details_joins_repeated_xff_lines():
+    scope = {
+        "type": "http",
+        "headers": [
+            (b"x-forwarded-for", b"1.1.1.1"),
+            (b"X-Forwarded-For", b"8.8.8.8"),
+            (b"x-forwarded-for", b"10.0.0.2"),
+        ],
+        "client": ("10.0.0.1", 1234),
+    }
+    assert client_ip_details(scope, proxies=["10.0.0.0/8"]) == ClientIpDetails(
+        "8.8.8.8", ClientIpProvenance.TRUSTED_PROXY, True, "x-forwarded-for"
+    )
+
+
+def test_client_ip_details_keeps_explicit_ipv4_mapped_ip():
+    details = client_ip_details({}, ip_src="::ffff:8.8.8.8")
+    assert details.ip is not None
+    assert details.ip.startswith("::ffff:")
 
 
 @pytest.mark.parametrize(

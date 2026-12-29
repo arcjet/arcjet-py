@@ -252,8 +252,9 @@ together — if **any** rule denies the request, `decision.is_denied()` returns
 ## Installation
 
 > [!WARNING]
-> Arcjet may use `X-Forwarded-For` when it cannot get a public client IP from
-> the framework request. Clients can spoof this header if they can reach your
+> Arcjet may use a forwarding header, such as `X-Forwarded-For` or `X-Real-IP`,
+> when it cannot get a public client IP from
+> the framework request. Clients can spoof these headers if they can reach your
 > application directly or your proxy preserves client-supplied values. Arcjet
 > continues protecting the request, but logs one warning for the lifetime of
 > each Arcjet client instance and marks the source as `unverified-header` in the
@@ -2758,9 +2759,16 @@ Arcjet resolves the real client IP from `X-Forwarded-For`:
 aj = arcjet(
     key=arcjet_key,
     rules=[...],
-    proxies=["10.0.0.0/8", "192.168.0.1"],
+    proxies=["10.0.1.0/24", "10.0.0.5"],
 )
 ```
+
+List the address each proxy connects from, including the one that connects to
+your app. Use narrow ranges: any host in them can set the client IP. Each proxy
+must append to or overwrite `X-Forwarded-For`, because Arcjet can't detect one
+that passes on a client's value.
+
+The Python SDK doesn't detect hosting platforms, so configure `proxies` there too.
 
 ### Outbound HTTP proxy
 
