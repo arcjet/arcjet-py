@@ -43,6 +43,7 @@ from .._checkpoint import (
     _emit_capture,
     _guard_async,
     _guard_sync,
+    _outcome_for_blocked_decision,
     _outcome_for_completed_action,
     _resolve_correlation_id,
     bound_rules,
@@ -339,11 +340,10 @@ async def evaluate_handler(
         return HandlerVerdict(deny=True, payload=payload_from_block(None))
 
     if failure is not None:
-        denied = getattr(decision, "conclusion", None) == "DENY"
         _emit_capture(
             client=config.guard,
             action=action,
-            outcome="denied" if denied else "unavailable",
+            outcome=_outcome_for_blocked_decision(decision),
             correlation_id=correlation_id,
             decision=decision,
             metadata=metadata,

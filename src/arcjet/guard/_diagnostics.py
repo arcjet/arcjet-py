@@ -77,7 +77,7 @@ _MESSAGES = {
     ),
     CLIENT_FLAVOR_MISMATCH: (
         "The registered Arcjet client is the other of sync/async from this "
-        "call; the call failed open"
+        "call; the call did not reach Arcjet"
     ),
 }
 

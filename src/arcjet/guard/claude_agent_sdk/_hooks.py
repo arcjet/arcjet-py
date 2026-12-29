@@ -41,6 +41,7 @@ from .._checkpoint import (
     _emit_capture,
     _guard_async,
     _guard_sync,
+    _outcome_for_blocked_decision,
     _outcome_for_completed_action,
     _resolve_correlation_id,
     bound_rules,
@@ -338,11 +339,10 @@ async def evaluate_pre_tool_use(source: Any, config: _HookConfig) -> PreToolUseV
         return PreToolUseVerdict(deny=True, reason=unavailable_message())
 
     if failure is not None:
-        denied = getattr(decision, "conclusion", None) == "DENY"
         _emit_capture(
             client=config.guard,
             action=action,
-            outcome="denied" if denied else "unavailable",
+            outcome=_outcome_for_blocked_decision(decision),
             correlation_id=correlation_id,
             decision=decision,
             metadata=metadata,
@@ -419,11 +419,10 @@ async def evaluate_user_prompt_submit(
         return UserPromptSubmitVerdict(block=True, reason=unavailable_message())
 
     if failure is not None:
-        denied = getattr(decision, "conclusion", None) == "DENY"
         _emit_capture(
             client=config.guard,
             action=action,
-            outcome="denied" if denied else "unavailable",
+            outcome=_outcome_for_blocked_decision(decision),
             correlation_id=correlation_id,
             decision=decision,
             metadata=metadata,
@@ -614,11 +613,10 @@ async def evaluate_post_tool_use(
         return PostToolUseVerdict(deny=True, payload=payload_from_block(None))
 
     if failure is not None:
-        denied = getattr(decision, "conclusion", None) == "DENY"
         _emit_capture(
             client=config.guard,
             action=action,
-            outcome="denied" if denied else "unavailable",
+            outcome=_outcome_for_blocked_decision(decision),
             correlation_id=correlation_id,
             decision=decision,
             metadata=_with_denial(metadata, denial),
@@ -796,7 +794,7 @@ def guard_hooks(
     tools: bool = False,
     inbound: Optional[Mapping[str, Any]] = None,
     tool_results: Optional[Mapping[str, Any]] = None,
-) -> dict[str, list[Any]]:
+) -> dict[Any, list[Any]]:
     """Build Claude Agent SDK hooks that fail closed.
 
     Returns a ``dict[HookEvent, list[HookMatcher]]`` for

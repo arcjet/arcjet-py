@@ -35,6 +35,7 @@ from arcjet.guard import (
 )
 from arcjet.guard._checkpoint import (
     ResolvedInputs,
+    _outcome_for_blocked_decision,
     resolved_action,
     resolved_metadata,
     run_checkpoint,
@@ -42,6 +43,19 @@ from arcjet.guard._checkpoint import (
     with_degraded,
 )
 from arcjet.guard._types import RuleResultError
+
+
+@pytest.mark.parametrize(
+    ("decision", "outcome"),
+    [
+        (make_deny_decision(reason="RATE_LIMIT"), "denied"),
+        (make_deny_decision(reason="ERROR"), "unavailable"),
+        (make_allow_decision(), "unavailable"),
+        (object(), "unavailable"),
+    ],
+)
+def test_blocked_decision_outcome(decision: object, outcome: str) -> None:
+    assert _outcome_for_blocked_decision(decision) == outcome
 
 
 class TestAllowOutcomeSync:

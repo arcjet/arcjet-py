@@ -245,6 +245,17 @@ def _resolve_correlation_id(explicit: Optional[str]) -> Optional[str]:
     return explicit if explicit is not None else current_correlation_id()
 
 
+def _outcome_for_blocked_decision(decision: Any) -> Outcome:
+    """What to record when a decision stopped the action.
+
+    A ``DENY`` whose reason is ``ERROR`` means policy could not be evaluated,
+    so it is ``unavailable``. Read defensively: a hook must not raise here.
+    """
+    conclusion = getattr(decision, "conclusion", None)
+    reason = getattr(decision, "reason", None)
+    return "denied" if conclusion == "DENY" and reason != "ERROR" else "unavailable"
+
+
 def _outcome_for_completed_action(
     decision: Optional[Decision],
     *,
@@ -539,11 +550,7 @@ def run_checkpoint_sync(
             failure = None
             decision_readable = False
         if failure is not None:
-            outcome: Outcome = (
-                "denied"
-                if decision.conclusion == "DENY" and decision.reason != "ERROR"
-                else "unavailable"
-            )
+            outcome: Outcome = _outcome_for_blocked_decision(decision)
             _emit_capture(
                 client=guard,
                 action=action,
@@ -680,11 +687,7 @@ async def run_checkpoint(
             failure = None
             decision_readable = False
         if failure is not None:
-            outcome: Outcome = (
-                "denied"
-                if decision.conclusion == "DENY" and decision.reason != "ERROR"
-                else "unavailable"
-            )
+            outcome: Outcome = _outcome_for_blocked_decision(decision)
             _emit_capture(
                 client=guard,
                 action=action,

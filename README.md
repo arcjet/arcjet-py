@@ -73,7 +73,8 @@ arm64).
    arcjet sites get-key
    ```
    Or copy it from the [Arcjet dashboard](https://app.arcjet.com).
-4. Set `ARCJET_KEY=ajkey_yourkey` in `.env`
+4. Set `ARCJET_KEY=ajkey_yourkey` in `.env`. Use an actor (site) key, which
+   starts with `ajkey_`, not a project key (`aj_prj_key_`).
 5. Protect a route — see the [AI protection example](#quick-start) or
    individual [feature examples](#features) below.
 

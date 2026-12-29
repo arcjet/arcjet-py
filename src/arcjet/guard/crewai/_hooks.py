@@ -32,6 +32,7 @@ from .._checkpoint import (
     _classify_decision,
     _emit_capture,
     _guard_sync,
+    _outcome_for_blocked_decision,
     _outcome_for_completed_action,
     _resolve_correlation_id,
     bound_rules,
@@ -383,11 +384,10 @@ def evaluate_pre_tool_call(ctx: Any, config: _HookConfig) -> Optional[_PreAbort]
         # `try` above precisely because an exception escaping a hook is a
         # fail-open, and a decision of an unexpected shape must not be the one
         # thing that gets out.
-        denied = getattr(decision, "conclusion", None) == "DENY"
         _emit_capture(
             client=config.guard,
             action=action,
-            outcome="denied" if denied else "unavailable",
+            outcome=_outcome_for_blocked_decision(decision),
             correlation_id=correlation_id,
             decision=decision,
             metadata=metadata,

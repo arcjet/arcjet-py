@@ -339,6 +339,14 @@ class TestEvaluateToolInput:
         assert payload["retryable"] is True
         assert client.captures[0]["metadata"]["outcome"] == "unavailable"
 
+    def test_deny_for_error_is_recorded_as_unavailable(
+        self, reset_sequence_context
+    ) -> None:
+        client = StubGuardClient(decision=make_deny_decision(reason="ERROR"))
+        verdict = asyncio.run(evaluate_tool_input(_ctx(), _config(guard=client)))
+        assert verdict.behavior == "reject_content"
+        assert client.captures[0]["metadata"]["outcome"] == "unavailable"
+
     def test_unavailable_allow_proceeds(self, reset_sequence_context) -> None:
         client = StubGuardClient(exception=RuntimeError("down"))
         verdict = asyncio.run(
