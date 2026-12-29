@@ -329,13 +329,17 @@ def _sort_rules_for_local(rules: Sequence[RuleSpec]) -> list[RuleSpec]:
     return sorted(rules, key=_local_rule_priority)
 
 
+# Web Bot Auth and Personal Agent Protocol (Poppy) signature attempts.
+_SIGNATURE_HEADERS = frozenset({"signature-input", "poppy-session"})
+
+
 def _should_defer_signed_bot_rules(
     ctx: RequestContext, rules: Sequence[RuleSpec]
 ) -> bool:
     """Let Cloud see a signature attempt relevant to a configured bot rule."""
     return bool(
         ctx.headers
-        and any(str(key).lower() == "signature-input" for key in ctx.headers)
+        and any(str(key).lower() in _SIGNATURE_HEADERS for key in ctx.headers)
         and any(
             isinstance(rule, BotDetection) and _bot_rule_may_verify_signature(rule)
             for rule in rules

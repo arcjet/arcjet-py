@@ -474,6 +474,9 @@ server provides one. If your adapter has another original request target, pass
 its path as `RequestContext(raw_path=...)`. A parsed or decoded path cannot
 verify a signature that covers `@path`.
 
+Arcjet Cloud also verifies Personal Agent Protocol sessions, such as those from
+`META_MUSE`. Forward the original `Poppy-Session` and `Poppy-Version` headers.
+
 ### Verified vs. spoofed bots
 
 Known bots are verified against their published IP ranges or Web Bot Auth
