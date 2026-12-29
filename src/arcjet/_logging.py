@@ -39,5 +39,5 @@ logger.setLevel(_env_log_level(logging.WARNING))
 
 
 def is_project_key(key: str) -> bool:
-    """Whether *key* is a project key, which only capture and telemetry accept."""
+    """Whether *key* is a project key, supported only for capture and telemetry."""
     return key.strip().lower().startswith("aj_prj_key_")

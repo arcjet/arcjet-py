@@ -110,14 +110,14 @@ def _drain(diagnose: Diagnose) -> None:
 
 
 def _warn_project_key(logger: logging.Logger) -> None:
-    """Warn that the API rejects project keys for ``guard()``.
+    """Warn that ``guard()`` does not support project keys.
 
-    Not done when the client is created, because ``capture()`` accepts them.
+    Not done when the client is created, because ``capture()`` supports them.
     """
     try:
         logger.warning(
-            "Arcjet key is a project key (aj_prj_key_), so Arcjet will reject "
-            "guard() calls. Use an actor key (ajkey_) instead.",
+            "Arcjet key is a project key (aj_prj_key_), which guard() "
+            "does not support. Use an actor key (ajkey_) instead.",
             extra={"event": "arcjet_project_key"},
         )
     except Exception:
@@ -1012,8 +1012,8 @@ def launch_arcjet(
 
     Args:
         key: Your Arcjet site key (``ajkey_``). A project key
-            (``aj_prj_key_``) works only for ``capture()``. Required and
-            must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
+            (``aj_prj_key_``) is supported only for ``capture()``. Required
+            and must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
             variable) for credentials. This matches the JavaScript Guard
             SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
             is empty; Python does not.
@@ -1073,8 +1073,8 @@ def launch_arcjet_sync(
 
     Args:
         key: Your Arcjet site key (``ajkey_``). A project key
-            (``aj_prj_key_``) works only for ``capture()``. Required and
-            must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
+            (``aj_prj_key_``) is supported only for ``capture()``. Required
+            and must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
             variable) for credentials. This matches the JavaScript Guard
             SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
             is empty; Python does not.

@@ -134,11 +134,11 @@ def _report_client_ip(details: ClientIpDetails, state: _ClientIpWarningState) ->
 
 
 def _warn_if_project_key(key: str) -> None:
-    """Warn that the API rejects project keys for ``protect()``."""
+    """Warn that ``protect()`` does not support project keys."""
     if is_project_key(key):
         logger.warning(
-            "Arcjet key is a project key (aj_prj_key_), so Arcjet will "
-            "reject protect() calls. Use an actor key (ajkey_) instead.",
+            "Arcjet key is a project key (aj_prj_key_), which "
+            "protect() does not support. Use an actor key (ajkey_) instead.",
             extra={"event": "arcjet_project_key"},
         )
 

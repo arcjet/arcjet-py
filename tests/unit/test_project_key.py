@@ -1,4 +1,4 @@
-"""Project keys warn: the API rejects them for ``protect()`` and ``guard()``."""
+"""Project keys warn: ``protect()`` and ``guard()`` do not support them."""
 
 from __future__ import annotations
 
