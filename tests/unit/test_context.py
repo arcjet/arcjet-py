@@ -119,7 +119,11 @@ def test_shared_client_ip_cases(case):
     details = client_ip_details(
         {
             "type": "http",
-            "headers": [(k.encode(), v.encode()) for k, v in case["headers"].items()],
+            "headers": [
+                (name.encode(), line.encode())
+                for name, value in case["headers"].items()
+                for line in ([value] if isinstance(value, str) else value)
+            ],
             "client": (case["peer"], 1234) if case["peer"] else None,
         },
         proxies=case["proxies"],
