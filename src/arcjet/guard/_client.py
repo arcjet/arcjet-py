@@ -24,6 +24,8 @@ from connectrpc.errors import ConnectError
 
 from arcjet._errors import ArcjetError, ArcjetMisconfiguration
 from arcjet._logging import is_project_key, logger
+
+# The `logger` parameter of `launch_arcjet*` hides the module-level name there.
 from arcjet._logging import logger as _default_logger
 from arcjet._metadata import (
     LocalWarning,
@@ -1011,12 +1013,12 @@ def launch_arcjet(
     """Create an async Arcjet Guard client.
 
     Args:
-        key: Your Arcjet site key (``ajkey_``). A project key
+        key: Your Arcjet actor key (``ajkey_``). A project key
             (``aj_prj_key_``) is supported only for ``capture()``. Required
-            and must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
-            variable) for credentials. This matches the JavaScript Guard
-            SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
-            is empty; Python does not.
+            and must be passed explicitly — Guard never reads ``ARCJET_KEY``
+            (or any other environment variable) for credentials. This matches
+            the JavaScript Guard SDK. The Go Guard SDK falls back to
+            ``ARCJET_KEY`` when ``Key`` is empty; Python does not.
         base_url: Override the Arcjet API endpoint.
         timeout_ms: Request timeout in milliseconds (default 2000).
         logger: Where to report capture diagnostics — dropped events, failed
@@ -1028,6 +1030,9 @@ def launch_arcjet(
             because you are then the one deciding what to filter or count. That
             is what makes it possible to keep a metric of dropped events; the
             coalesced default cannot be counted from.
+
+            Also receives a warning, once per client, if ``guard()`` is called
+            with a project key.
 
     Returns:
         An :class:`ArcjetGuard` async client.
@@ -1072,12 +1077,12 @@ def launch_arcjet_sync(
     """Create a sync Arcjet Guard client.
 
     Args:
-        key: Your Arcjet site key (``ajkey_``). A project key
+        key: Your Arcjet actor key (``ajkey_``). A project key
             (``aj_prj_key_``) is supported only for ``capture()``. Required
-            and must be passed explicitly — Guard never reads ``ARCJET_KEY`` (or any other environment
-            variable) for credentials. This matches the JavaScript Guard
-            SDK. The Go Guard SDK falls back to ``ARCJET_KEY`` when ``Key``
-            is empty; Python does not.
+            and must be passed explicitly — Guard never reads ``ARCJET_KEY``
+            (or any other environment variable) for credentials. This matches
+            the JavaScript Guard SDK. The Go Guard SDK falls back to
+            ``ARCJET_KEY`` when ``Key`` is empty; Python does not.
         base_url: Override the Arcjet API endpoint.
         timeout_ms: Request timeout in milliseconds (default 2000).
         logger: Where to report capture diagnostics — dropped events, failed
@@ -1089,6 +1094,9 @@ def launch_arcjet_sync(
             because you are then the one deciding what to filter or count. That
             is what makes it possible to keep a metric of dropped events; the
             coalesced default cannot be counted from.
+
+            Also receives a warning, once per client, if ``guard()`` is called
+            with a project key.
 
     Returns:
         An :class:`ArcjetGuardSync` sync client.
