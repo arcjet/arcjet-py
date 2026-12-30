@@ -112,14 +112,16 @@ def _drain(diagnose: Diagnose) -> None:
 
 
 def _warn_project_key(logger: logging.Logger) -> None:
-    """Warn that ``guard()`` does not support project keys.
+    """Warn that ``guard()`` should use an actor key.
 
-    Not done when the client is created, because ``capture()`` supports them.
+    Not done when the client is created, because project keys suit
+    ``capture()``.
     """
     try:
         logger.warning(
-            "Arcjet key is a project key (aj_prj_key_), which guard() "
-            "does not support. Use an actor key (ajkey_) instead.",
+            "Arcjet key is a project key (aj_prj_key_), so Guard policies "
+            "don't apply and decisions aren't tied to an actor. Use an actor "
+            "key (ajkey_) for guard(). See https://docs.arcjet.com/keys",
             extra={"event": "arcjet_project_key"},
         )
     except Exception:
@@ -1014,7 +1016,8 @@ def launch_arcjet(
 
     Args:
         key: Your Arcjet actor key (``ajkey_``). A project key
-            (``aj_prj_key_``) is supported only for ``capture()``. Required
+            (``aj_prj_key_``) works, but ``guard()`` then has no Guard
+            policies and its decisions aren't tied to an actor. Required
             and must be passed explicitly — Guard never reads ``ARCJET_KEY``
             (or any other environment variable) for credentials. This matches
             the JavaScript Guard SDK. The Go Guard SDK falls back to
@@ -1078,7 +1081,8 @@ def launch_arcjet_sync(
 
     Args:
         key: Your Arcjet actor key (``ajkey_``). A project key
-            (``aj_prj_key_``) is supported only for ``capture()``. Required
+            (``aj_prj_key_``) works, but ``guard()`` then has no Guard
+            policies and its decisions aren't tied to an actor. Required
             and must be passed explicitly — Guard never reads ``ARCJET_KEY``
             (or any other environment variable) for credentials. This matches
             the JavaScript Guard SDK. The Go Guard SDK falls back to
