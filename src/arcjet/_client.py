@@ -134,11 +134,12 @@ def _report_client_ip(details: ClientIpDetails, state: _ClientIpWarningState) ->
 
 
 def _warn_if_project_key(key: str) -> None:
-    """Warn that ``protect()`` does not support project keys."""
+    """Warn that ``protect()`` should use an actor key."""
     if is_project_key(key):
         logger.warning(
-            "Arcjet key is a project key (aj_prj_key_), which "
-            "protect() does not support. Use an actor key (ajkey_) instead.",
+            "Arcjet key is a project key (aj_prj_key_), so remote rules don't "
+            "apply and requests aren't tied to an actor. Use an actor key "
+            "(ajkey_) for protect(). See https://docs.arcjet.com/keys",
             extra={"event": "arcjet_project_key"},
         )
 
