@@ -1,4 +1,4 @@
-"""Project keys warn: ``protect()`` and ``guard()`` do not support them."""
+"""Project keys warn: ``protect()`` and ``guard()`` should use an actor key."""
 
 from __future__ import annotations
 
