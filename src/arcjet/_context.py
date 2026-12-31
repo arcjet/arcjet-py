@@ -42,12 +42,13 @@ ProxyNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 class ClientIpProvenance(str, Enum):
     """Where Arcjet obtained a client IP address.
 
-    ``DIRECT`` and ``PLATFORM`` identify framework or hosting-platform data.
-    ``TRUSTED_PROXY`` means the direct peer matched configured ``proxies``.
-    ``UNVERIFIED_HEADER`` means Arcjet used a forwarding header without that
-    trust signal. ``MANUAL`` is an explicit ``ip_src`` value, ``REQUEST`` is an
-    application-supplied request context, ``DEVELOPMENT`` is a development
-    override or loopback fallback, and ``NONE`` means no usable address exists.
+    ``DIRECT`` is the address that connected to the app. ``TRUSTED_PROXY`` means
+    the direct peer and every later ``X-Forwarded-For`` hop matched configured
+    ``proxies``. ``UNVERIFIED_HEADER`` means Arcjet used a forwarding header
+    without that trust signal. ``MANUAL`` is an explicit ``ip_src`` value,
+    ``REQUEST`` is an application-supplied request context, ``DEVELOPMENT`` is a
+    development override or loopback fallback, and ``NONE`` means no usable
+    address exists.
     """
 
     DIRECT = "direct"
@@ -68,7 +69,7 @@ class ClientIpDetails:
             was found.
         provenance: Where Arcjet obtained the address.
         verified: Whether the SDK tied the source to a direct request or a
-            configured platform/proxy. This does not certify the surrounding
+            configured proxy. This does not certify the surrounding
             network configuration.
         header: Lowercase header name when a header supplied the address.
 
@@ -221,6 +222,21 @@ def _all_headers(headers: Mapping[str, HeaderValue], name: str) -> list[str]:
     return out
 
 
+def _unmap_ipv4(value: str) -> str:
+    """Return the IPv4 form of an IPv4-mapped IPv6 address, else ``value``."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return value
+    if (
+        isinstance(ip, ipaddress.IPv6Address)
+        and ip.scope_id is None
+        and ip.ipv4_mapped is not None
+    ):
+        return str(ip.ipv4_mapped)
+    return value
+
+
 def _normalize_ip_string(value: str | None) -> str | None:
     """Normalize an IP string possibly containing ports/brackets.
 
@@ -229,6 +245,7 @@ def _normalize_ip_string(value: str | None) -> str | None:
     - "203.0.113.5:8080" -> "203.0.113.5"
     - "[2001:db8::1]" -> "2001:db8::1"
     - "[2001:db8::1]:8080" -> "2001:db8::1"
+    - "::ffff:203.0.113.5" -> "203.0.113.5"
     """
     if not value:
         return None
@@ -239,13 +256,13 @@ def _normalize_ip_string(value: str | None) -> str | None:
     if s.startswith("["):
         rb = s.find("]")
         if rb != -1:
-            return s[1:rb]
+            return _unmap_ipv4(s[1:rb])
     # IPv4 with port
     if s.count(":") == 1 and s.count(".") == 3:
         host, port = s.split(":", 1)
         if port.isdigit():
             return host
-    return s
+    return _unmap_ipv4(s)
 
 
 def _parse_proxies(
@@ -260,6 +277,12 @@ def _parse_proxies(
         try:
             # Support CIDR or single IP; strict=False allows single IPs.
             net = ipaddress.ip_network(p.strip(), strict=False)
+            # Candidates are unmapped before matching, so a range inside
+            # ::ffff:0:0/96 has to become the IPv4 range it stands for.
+            if isinstance(net, ipaddress.IPv6Network) and net.prefixlen >= 96:
+                mapped = net.network_address.ipv4_mapped
+                if mapped is not None:
+                    net = ipaddress.IPv4Network((mapped, net.prefixlen - 96))
             out.append(net)
         except ValueError as exc:
             raise ValueError(f"invalid proxy IP or CIDR: {p!r}") from exc
@@ -330,11 +353,30 @@ def _is_global_public_ip(
         ip = ipaddress.ip_address(ip_norm)
     except Exception:
         return False
+    # Only link-local addresses need a zone, so one here isn't a public address.
+    if isinstance(ip, ipaddress.IPv6Address) and ip.scope_id is not None:
+        return False
     if not ip.is_global:
         return False
     if _is_trusted_proxy(ip_norm, proxies):
         return False
     return True
+
+
+# Used only when `X-Forwarded-For` has no usable address. Same names and order as
+# the JavaScript and Go SDKs.
+_FALLBACK_CLIENT_IP_HEADERS = (
+    "x-client-ip",
+    "do-connecting-ip",
+    "fastly-client-ip",
+    "true-client-ip",
+    "x-real-ip",
+    "x-cluster-client-ip",
+    "x-forwarded",
+    "forwarded-for",
+    "forwarded",
+    "x-appengine-user-ip",
+)
 
 
 def _parse_x_forwarded_for_values(values: Sequence[str]) -> list[str]:
@@ -360,6 +402,7 @@ def _extract_ip_details_from_headers(
     *,
     proxy_nets: Sequence[ProxyNetwork],
     environment: str | None = None,
+    peer_trusted: bool = False,
 ) -> ClientIpDetails:
     # In development only, allow override for testing.
     if _is_development(environment=environment):
@@ -375,13 +418,31 @@ def _extract_ip_details_from_headers(
 
     # X-Forwarded-For may appear multiple times; combine as a single list per MDN.
     xff_values = _all_headers(headers, "x-forwarded-for")
+    # Whether every hop seen so far is a configured proxy.
+    hops_trusted = peer_trusted
     for item in reversed(_parse_x_forwarded_for_values(xff_values)):
         if _is_global_public_ip(item, proxy_nets):
             return ClientIpDetails(
                 ip=_normalize_ip_string(item),
+                provenance=ClientIpProvenance.TRUSTED_PROXY
+                if hops_trusted
+                else ClientIpProvenance.UNVERIFIED_HEADER,
+                verified=hops_trusted,
+                header="x-forwarded-for",
+            )
+        # Entries are verified only while every later hop is a configured proxy.
+        if not _is_trusted_proxy(item, proxy_nets):
+            hops_trusted = False
+
+    # Only X-Forwarded-For records each hop, so these headers are never verified.
+    for name in _FALLBACK_CLIENT_IP_HEADERS:
+        value = _first_header(headers, name)
+        if _is_global_public_ip(value, proxy_nets):
+            return ClientIpDetails(
+                ip=_normalize_ip_string(value),
                 provenance=ClientIpProvenance.UNVERIFIED_HEADER,
                 verified=False,
-                header="x-forwarded-for",
+                header=name,
             )
 
     return ClientIpDetails(None, ClientIpProvenance.NONE, False)
@@ -450,17 +511,22 @@ def client_ip_details(
             return ClientIpDetails("127.0.0.1", ClientIpProvenance.DEVELOPMENT, False)
         return ClientIpDetails(None, ClientIpProvenance.NONE, False)
 
-    headers: dict[str, HeaderValue] = {}
+    headers: Mapping[str, HeaderValue] = {}
     remote: str | None = None
 
     if isinstance(req, Mapping):
         cast_req = cast(Mapping[str, Any], req)
         if "headers" in req and "type" in req:
+            # A header can be sent on several lines; keep all of them in order.
+            lines: dict[str, list[str]] = {}
             for k, v in cast_req.get("headers") or []:
                 try:
-                    headers[k.decode("latin-1")] = v.decode("latin-1")
+                    lines.setdefault(k.decode("latin-1").lower(), []).append(
+                        v.decode("latin-1")
+                    )
                 except Exception:
                     continue
+            headers = lines
             client = cast_req.get("client")
             if isinstance(client, (tuple, list)) and client:
                 remote = client[0]
@@ -501,19 +567,12 @@ def client_ip_details(
         )
 
     header_details = _extract_ip_details_from_headers(
-        headers, proxy_nets=proxy_nets, environment=environment
+        headers,
+        proxy_nets=proxy_nets,
+        environment=environment,
+        peer_trusted=_is_trusted_proxy(remote, proxy_nets),
     )
     if header_details.ip is not None:
-        if (
-            header_details.provenance is ClientIpProvenance.UNVERIFIED_HEADER
-            and _is_trusted_proxy(remote, proxy_nets)
-        ):
-            return ClientIpDetails(
-                header_details.ip,
-                ClientIpProvenance.TRUSTED_PROXY,
-                True,
-                header_details.header,
-            )
         return header_details
 
     if _is_development(environment=environment):
