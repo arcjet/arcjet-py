@@ -61,6 +61,10 @@ detect_bot(
 )
 ```
 
+ProjectDiscovery's httpx is now detected as `PROJECTDISCOVERY_HTTPX`, in that
+category, and no longer as `PYTHON_HTTPX`. If a rule names `PYTHON_HTTPX` to
+allow or deny the ProjectDiscovery tool, add the new ID to it.
+
 ## 1.7.0
 
 ### Guard fails closed

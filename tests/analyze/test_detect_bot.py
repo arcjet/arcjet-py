@@ -117,6 +117,27 @@ class TestDetectBot:
         assert set(result.value.allowed) == {"CATEGORY:SECURITY_SCANNER", "FFUF"}
         assert result.value.denied == []
 
+    @pytest.mark.parametrize(
+        ("user_agent", "bot_id"),
+        [
+            (
+                "httpx - Open-source project (github.com/projectdiscovery/httpx)",
+                "PROJECTDISCOVERY_HTTPX",
+            ),
+            ("python-httpx/0.28.1", "PYTHON_HTTPX"),
+        ],
+    )
+    def test_tells_the_two_httpx_tools_apart(
+        self, component: AnalyzeComponent, user_agent: str, bot_id: str
+    ) -> None:
+        config = DeniedBotConfig(
+            entities=["PROJECTDISCOVERY_HTTPX", "PYTHON_HTTPX"],
+            skip_custom_detect=False,
+        )
+        result = component.detect_bot(_request_with_ua(user_agent), config)
+        assert isinstance(result, Ok)
+        assert result.value.denied == [bot_id]
+
     def test_allow_apple_category(self, component: AnalyzeComponent) -> None:
         """BotCategory.APPLE resolves to a category the analyzer knows."""
         config = AllowedBotConfig(
