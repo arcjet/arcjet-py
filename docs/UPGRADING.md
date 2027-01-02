@@ -47,6 +47,20 @@ you intend, because it now takes effect.
 The test card numbers that Maestro and UnionPay publish now count as test
 values.
 
+### Bot detection names security scanners
+
+Tools such as sqlmap, ffuf and Gobuster are now detected as bots, in the new
+`BotCategory.SECURITY_SCANNER` category. An `allow` list denies every detected
+bot that it does not include, so it now denies these tools. If you run your own
+scans, add the category to the list:
+
+```python
+detect_bot(
+    mode=Mode.LIVE,
+    allow=[BotCategory.SEARCH_ENGINE, BotCategory.SECURITY_SCANNER],
+)
+```
+
 ## 1.7.0
 
 ### Guard fails closed

@@ -236,6 +236,9 @@ class BotCategory(str, Enum):
     SEARCH_ENGINE = "CATEGORY:SEARCH_ENGINE"
     """Search-engine indexers (e.g. Google, Bing, DuckDuckGo)."""
 
+    SECURITY_SCANNER = "CATEGORY:SECURITY_SCANNER"
+    """Security testing tools (e.g. sqlmap, ffuf, Nmap)."""
+
     SLACK = "CATEGORY:SLACK"
     """Slack-operated bots."""
 

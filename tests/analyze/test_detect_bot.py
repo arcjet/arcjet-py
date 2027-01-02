@@ -106,6 +106,17 @@ class TestDetectBot:
         assert isinstance(result, Ok)
         assert isinstance(result.value.allowed, list)
 
+    def test_allow_security_scanner_category(self, component: AnalyzeComponent) -> None:
+        config = AllowedBotConfig(
+            entities=[BotCategory.SECURITY_SCANNER.value], skip_custom_detect=False
+        )
+        result = component.detect_bot(
+            _request_with_ua("Fuzz Faster U Fool v2.1.0-dev"), config
+        )
+        assert isinstance(result, Ok)
+        assert set(result.value.allowed) == {"CATEGORY:SECURITY_SCANNER", "FFUF"}
+        assert result.value.denied == []
+
     def test_allow_apple_category(self, component: AnalyzeComponent) -> None:
         """BotCategory.APPLE resolves to a category the analyzer knows."""
         config = AllowedBotConfig(
