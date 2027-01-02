@@ -117,6 +117,31 @@ class TestMatchFiltersFields:
         assert isinstance(result, Ok)
         assert result.value.matched_expressions == []
 
+    def test_http_host_is_normalized(self, component: AnalyzeComponent) -> None:
+        request = json.dumps({"ip": "127.0.0.1", "host": "Example.COM:8080"})
+        matching = [
+            'http.host == "example.com"',
+            'http.host == "example.com:8080"',
+            'http.host == "EXAMPLE.com.:9090"',
+        ]
+        # The port is gone, so a pattern that looks for it never matches.
+        not_matching = [
+            'http.host contains ":8080"',
+            'http.host matches ":8080$"',
+            'upper(http.host) == "EXAMPLE.COM:8080"',
+        ]
+        for expression in matching + not_matching:
+            result = component.match_filters(request, "{}", [expression], False)
+            assert isinstance(result, Ok)
+            expected = [expression] if expression in matching else []
+            assert result.value.matched_expressions == expected, expression
+
+    def test_header_name_ignores_case(self, component: AnalyzeComponent) -> None:
+        expression = 'http.request.headers["User-Agent"] contains "Chrome"'
+        result = component.match_filters(FULL_REQUEST, "{}", [expression], False)
+        assert isinstance(result, Ok)
+        assert result.value.matched_expressions == [expression]
+
     def test_http_request_method_match(self, component: AnalyzeComponent) -> None:
         result = component.match_filters(
             FULL_REQUEST, "{}", ['http.request.method == "GET"'], False
