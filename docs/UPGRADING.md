@@ -1,5 +1,52 @@
 # Upgrading
 
+## 1.8.0
+
+### `http.host` in filter rules has no port
+
+Filter rules evaluated by the SDK now compare `http.host` in lowercase, without
+the port or a trailing dot. Arcjet's servers already work this way. A rule can
+no longer tell two ports of the same host apart.
+
+A rule that compares the whole host, with `==`, `!=` or `in`, still matches, but
+on every port:
+
+```python
+# Before: denied only port 8443.
+# After: denies example.com on every port.
+filter_request(mode=Mode.LIVE, deny=['http.host == "example.com:8443"'])
+```
+
+A rule that looks for the port any other way never matches. In a `deny` rule,
+that lets the request through:
+
+```python
+# These no longer match any request.
+filter_request(
+    mode=Mode.LIVE,
+    deny=[
+        'http.host contains ":8443"',
+        'http.host matches ":8443$"',
+        'upper(http.host) == "EXAMPLE.COM:8443"',
+    ],
+)
+```
+
+Remove the port from these rules. If a service must be limited by port, limit it
+in your network or server configuration.
+
+### Header names in filter rules ignore case
+
+`http.request.headers["User-Agent"]` now reads the same header as
+`http.request.headers["user-agent"]`. Before, a name with capital letters never
+found its header, so the rule could not match. Check that such a rule does what
+you intend, because it now takes effect.
+
+### More test card numbers are recognized
+
+The test card numbers that Maestro and UnionPay publish now count as test
+values.
+
 ## 1.7.0
 
 ### Guard fails closed
